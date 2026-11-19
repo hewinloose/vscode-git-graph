@@ -2,6 +2,9 @@ interface DropdownOption {
 	readonly name: string;
 	readonly value: string;
 	readonly hint?: string;
+	readonly actionIcon?: string;
+	readonly actionTitle?: string;
+	readonly actionValue?: string;
 }
 
 /**
@@ -13,6 +16,7 @@ class Dropdown {
 	private readonly selectMultipleWithCtrl: boolean;
 	private readonly changeCallback: (values: string[]) => void;
 	private readonly filterSubmitCallback: ((value: string) => void) | null;
+	private readonly optionActionCallback: ((value: string) => void) | null;
 
 	private options: ReadonlyArray<DropdownOption> = [];
 	private optionsSelected: boolean[] = [];
@@ -39,12 +43,13 @@ class Dropdown {
 	 * @param selectMultipleWithCtrl Select multiple items using Ctrl
 	 * @param filterSubmitCallback Optional callback invoked when Enter is pressed in the filter input with non-empty text.
 	 */
-	constructor(id: string, showInfo: boolean, multipleAllowed: boolean, dropdownType: string, changeCallback: (values: string[]) => void, selectMultipleWithCtrl: boolean = false, filterSubmitCallback: ((value: string) => void) | null = null) {
+	constructor(id: string, showInfo: boolean, multipleAllowed: boolean, dropdownType: string, changeCallback: (values: string[]) => void, selectMultipleWithCtrl: boolean = false, filterSubmitCallback: ((value: string) => void) | null = null, optionActionCallback: ((value: string) => void) | null = null) {
 		this.showInfo = showInfo;
 		this.multipleAllowed = multipleAllowed;
 		this.selectMultipleWithCtrl = selectMultipleWithCtrl;
 		this.changeCallback = changeCallback;
 		this.filterSubmitCallback = filterSubmitCallback;
+		this.optionActionCallback = optionActionCallback;
 		this.elem = document.getElementById(id)!;
 
 		this.menuElem = document.createElement('div');
@@ -84,8 +89,13 @@ class Dropdown {
 				if ((<HTMLElement>e.target).closest('.dropdown') !== this.elem) {
 					this.close();
 				} else {
+					const actionButton = (<HTMLElement>e.target).closest('.dropdownOptionAction');
 					const option = <HTMLElement | null>(<HTMLElement>e.target).closest('.dropdownOption');
-					if (option !== null && option.parentNode === this.optionsElem && typeof option.dataset.id !== 'undefined') {
+					if (actionButton !== null && option !== null && option.parentNode === this.optionsElem && typeof option.dataset.id !== 'undefined' && this.optionActionCallback !== null) {
+						e.preventDefault();
+						e.stopPropagation();
+						this.optionActionCallback(this.options[parseInt(option.dataset.id!)].actionValue || this.options[parseInt(option.dataset.id!)].value);
+					} else if (option !== null && option.parentNode === this.optionsElem && typeof option.dataset.id !== 'undefined') {
 						this.onOptionClick(parseInt(option.dataset.id!), e);
 					}
 				}
@@ -110,6 +120,9 @@ class Dropdown {
 	 * @param optionsSelected An array of the selected options in the dropdown.
 	 */
 	public setOptions(options: ReadonlyArray<DropdownOption>, optionsSelected: string[] | null) {
+		const menuScroll = this.menuElem.scrollTop;
+		const focusedOption = document.activeElement instanceof HTMLElement ? document.activeElement.closest<HTMLElement>('.dropdownOptionAction')?.closest<HTMLElement>('.dropdownOption') ?? null : null;
+		const focusedValue = focusedOption !== null && typeof focusedOption.dataset.id !== 'undefined' ? this.options[parseInt(focusedOption.dataset.id!)].value : null;
 		this.options = options;
 		this.optionsSelected = [];
 		let selectedOption = -1, isSelected;
@@ -129,6 +142,12 @@ class Dropdown {
 		this.lastSelected = selectedOption;
 		if (this.dropdownVisible && options.length <= 1) this.close();
 		this.render();
+		if (this.dropdownVisible) this.menuElem.scroll(0, menuScroll);
+		if (focusedValue !== null) {
+			const focusedIndex = this.options.findIndex((option) => option.value === focusedValue);
+			const actionButton = focusedIndex > -1 ? this.optionsElem.querySelector<HTMLButtonElement>('.dropdownOption[data-id="' + focusedIndex + '"] .dropdownOptionAction') : null;
+			if (actionButton !== null) actionButton.focus();
+		}
 		this.clearDoubleClickTimeout();
 	}
 
@@ -256,9 +275,12 @@ class Dropdown {
 		let html = '';
 		for (let i = 0; i < this.options.length; i++) {
 			const escapedName = escapeHtml(this.options[i].name);
-			html += '<div class="dropdownOption' + (this.optionsSelected[i] ? ' ' + CLASS_SELECTED : '') + '" data-id="' + i + '" title="' + escapedName + '">' +
+			const actionIcon = this.options[i].actionIcon;
+			const actionTitle = this.options[i].actionTitle;
+			html += '<div class="dropdownOption' + (this.optionsSelected[i] ? ' ' + CLASS_SELECTED : '') + (this.options[i].actionIcon ? ' hasAction' : '') + '" data-id="' + i + '" title="' + escapedName + '">' +
 				(this.multipleAllowed && !this.selectMultipleWithCtrl && this.optionsSelected[i] ? '<div class="dropdownOptionMultiSelected">' + SVG_ICONS.check + '</div>' : '') +
 				escapedName + (typeof this.options[i].hint === 'string' && this.options[i].hint !== '' ? '<span class="dropdownOptionHint">' + escapeHtml(this.options[i].hint!) + '</span>' : '') +
+				(actionIcon && actionTitle ? '<button type="button" class="dropdownOptionAction" title="' + escapeHtml(actionTitle) + '" aria-label="' + escapeHtml(actionTitle) + '">' + actionIcon + '</button>' : '') +
 				(this.showInfo ? '<div class="dropdownOptionInfo" title="' + escapeHtml(this.options[i].value) + '">' + SVG_ICONS.info + '</div>' : '') +
 				'</div>';
 		}

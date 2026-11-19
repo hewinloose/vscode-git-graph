@@ -498,6 +498,36 @@ describe('DataSource', () => {
 		});
 	});
 
+	describe('buildLogBranchArgs', () => {
+		const buildArgs = (branches: ReadonlyArray<string> | null, hideBranches: ReadonlyArray<string>, headBranch: string | null, branchRefs: ReadonlyArray<string>, hideRemotes: ReadonlyArray<string> = []) => dataSource['buildLogBranchArgs'](branches, null, false, true, false, false, ['origin'], hideRemotes, [], false, hideBranches, headBranch, branchRefs);
+
+		it('Should exclude hidden local and remote roots but retain visible roots', () => {
+			const args = buildArgs(null, ['refs/heads/hidden', 'refs/remotes/origin/hidden'], 'refs/heads/hidden', ['refs/heads/main', 'refs/heads/hidden', 'refs/remotes/origin/main', 'refs/remotes/origin/hidden', 'refs/remotes/origin/HEAD']);
+
+			expect(args).toContain('refs/heads/main');
+			expect(args).toContain('refs/remotes/origin/main');
+			expect(args).not.toContain('refs/heads/hidden');
+			expect(args).not.toContain('refs/remotes/origin/hidden');
+			expect(args).not.toContain('HEAD');
+			expect(args).not.toContain('--max-count=0');
+		});
+
+		it('Should prevent Git from defaulting to HEAD when all branch roots are hidden', () => {
+			const args = buildArgs(null, ['refs/heads/hidden'], 'refs/heads/hidden', ['refs/heads/hidden']);
+
+			expect(args).toContain('--max-count=0');
+			expect(args).not.toContain('HEAD');
+		});
+
+		it('Should keep explicitly selected hidden branches and respect hidden remotes', () => {
+			expect(buildArgs(['hidden'], ['refs/heads/hidden'], 'refs/heads/hidden', ['refs/heads/hidden'])).toContain('hidden');
+
+			const args = buildArgs(null, [], null, ['refs/heads/main', 'refs/remotes/origin/main'], ['origin']);
+			expect(args).toContain('refs/heads/main');
+			expect(args).not.toContain('refs/remotes/origin/main');
+		});
+	});
+
 	describe('getCommits', () => {
 		it('Should return the commits (show all branches)', async () => {
 			// Setup

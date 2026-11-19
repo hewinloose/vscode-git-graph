@@ -161,7 +161,7 @@ export class DataSource extends Disposable {
 	 * @param stashes An array of all stashes in the repository.
 	 * @returns The commits in the repository.
 	 */
-	public getCommits(repo: string, branches: ReadonlyArray<string> | null, authors: ReadonlyArray<string> | null, maxCommits: number, showTags: boolean, showRemoteBranches: boolean, includeCommitsMentionedByReflogs: boolean, onlyFollowFirstParent: boolean, commitOrdering: CommitOrdering, remotes: ReadonlyArray<string>, hideRemotes: ReadonlyArray<string>, stashes: ReadonlyArray<GitStash>, simplifyByDecoration: boolean, pathFilter: string | null): Promise<GitCommitData> {
+	public getCommits(repo: string, branches: ReadonlyArray<string> | null, authors: ReadonlyArray<string> | null, maxCommits: number, showTags: boolean, showRemoteBranches: boolean, includeCommitsMentionedByReflogs: boolean, onlyFollowFirstParent: boolean, commitOrdering: CommitOrdering, remotes: ReadonlyArray<string>, hideRemotes: ReadonlyArray<string>, stashes: ReadonlyArray<GitStash>, simplifyByDecoration: boolean, pathFilter: string | null, hideBranches: ReadonlyArray<string> = [], headBranch: string | null = null, branchRefs: ReadonlyArray<string> | null = null): Promise<GitCommitData> {
 		const config = getConfig();
 		const pathFilterActive = pathFilter !== null && pathFilter !== '';
 		const showTagsConfig = showTags && config.showCommitsOnlyReferencedByTags;
@@ -173,8 +173,8 @@ export class DataSource extends Disposable {
 			// Spawn matching hashes (classification) and simplified topology in parallel.
 			// getLog uses --full-history --simplify-merges when pathFilter is set,
 			// so git handles topology filtering and parent rewriting natively.
-			const matchHashesPromise = this.getMatchingHashes(repo, branches, authors, maxCommits + 1, showTagsConfig, showRemoteBranches, includeCommitsMentionedByReflogs, onlyFollowFirstParent, commitOrdering, remotes, hideRemotes, stashes, simplifyByDecoration, pathFilter!);
-			const logPromise = this.getLog(repo, branches, authors, maxCommits + 1, showTagsConfig, showRemoteBranches, includeCommitsMentionedByReflogs, onlyFollowFirstParent, commitOrdering, remotes, hideRemotes, stashes, simplifyByDecoration, pathFilter!);
+			const matchHashesPromise = this.getMatchingHashes(repo, branches, authors, maxCommits + 1, showTagsConfig, showRemoteBranches, includeCommitsMentionedByReflogs, onlyFollowFirstParent, commitOrdering, remotes, hideRemotes, stashes, simplifyByDecoration, pathFilter!, hideBranches, headBranch, branchRefs);
+			const logPromise = this.getLog(repo, branches, authors, maxCommits + 1, showTagsConfig, showRemoteBranches, includeCommitsMentionedByReflogs, onlyFollowFirstParent, commitOrdering, remotes, hideRemotes, stashes, simplifyByDecoration, pathFilter!, hideBranches, headBranch, branchRefs);
 			commitsPromise = Promise.all([matchHashesPromise, logPromise]).then(([{ hashes }, logCommits]) => {
 				const moreAvailable = logCommits.length === maxCommits + 1;
 				if (moreAvailable) logCommits.pop();
@@ -188,7 +188,7 @@ export class DataSource extends Disposable {
 				};
 			});
 		} else {
-			commitsPromise = this.getLog(repo, branches, authors, maxCommits + 1, showTagsConfig, showRemoteBranches, includeCommitsMentionedByReflogs, onlyFollowFirstParent, commitOrdering, remotes, hideRemotes, stashes, simplifyByDecoration, null).then((commits) => ({
+			commitsPromise = this.getLog(repo, branches, authors, maxCommits + 1, showTagsConfig, showRemoteBranches, includeCommitsMentionedByReflogs, onlyFollowFirstParent, commitOrdering, remotes, hideRemotes, stashes, simplifyByDecoration, null, hideBranches, headBranch, branchRefs).then((commits) => ({
 				commits: commits,
 				moreCommitsAvailable: commits.length === maxCommits + 1
 			}));
@@ -217,7 +217,8 @@ export class DataSource extends Disposable {
 			// Fallback: if HEAD still not in filtered commits (e.g. not in getLog result)
 			if (typeof refData !== 'string' && refData.head !== null
 				&& pathFilterActive
-				&& !commits.some((c) => c.hash === refData.head)) {
+				&& !commits.some((c) => c.hash === refData.head)
+				&& (headBranch === null || !hideBranches.includes(headBranch))) {
 				const headCommit = await this.getCommitRecord(repo, refData.head);
 				if (headCommit !== null) {
 					const commitHashSet = new Set(commits.map((c) => c.hash));
@@ -1893,7 +1894,7 @@ export class DataSource extends Disposable {
 	/**
 	 * Build the common branch/remote/tag arguments for git log commands.
 	 */
-	private buildLogBranchArgs(branches: ReadonlyArray<string> | null, authors: ReadonlyArray<string> | null, includeTags: boolean, includeRemotes: boolean, includeCommitsMentionedByReflogs: boolean, onlyFollowFirstParent: boolean, remotes: ReadonlyArray<string>, hideRemotes: ReadonlyArray<string>, stashes: ReadonlyArray<GitStash>, simplifyByDecoration: boolean): string[] {
+	private buildLogBranchArgs(branches: ReadonlyArray<string> | null, authors: ReadonlyArray<string> | null, includeTags: boolean, includeRemotes: boolean, includeCommitsMentionedByReflogs: boolean, onlyFollowFirstParent: boolean, remotes: ReadonlyArray<string>, hideRemotes: ReadonlyArray<string>, stashes: ReadonlyArray<GitStash>, simplifyByDecoration: boolean, hideBranches: ReadonlyArray<string> = [], headBranch: string | null = null, branchRefs: ReadonlyArray<string> | null = null): string[] {
 		const args: string[] = [];
 		if (simplifyByDecoration) {
 			args.push('--simplify-by-decoration');
@@ -1911,30 +1912,52 @@ export class DataSource extends Disposable {
 				args.push(branches[i]);
 			}
 		} else {
-			// Show All
-			args.push('--branches');
-			if (includeTags) args.push('--tags');
-			else if (simplifyByDecoration) args.push('--decorate-refs-exclude=refs/tags/');
-			if (includeCommitsMentionedByReflogs) args.push('--reflog');
-			if (includeRemotes) {
-				if (hideRemotes.length === 0) {
-					args.push('--remotes');
-				} else {
-					remotes.filter((remote) => !hideRemotes.includes(remote)).forEach((remote) => {
-						args.push('--glob=refs/remotes/' + remote);
-					});
+			if (branchRefs === null) {
+				args.push('--branches');
+				if (includeTags) args.push('--tags');
+				else if (simplifyByDecoration) args.push('--decorate-refs-exclude=refs/tags/');
+				if (includeCommitsMentionedByReflogs) args.push('--reflog');
+				if (includeRemotes) {
+					if (hideRemotes.length === 0) args.push('--remotes');
+					else remotes.filter((remote) => !hideRemotes.includes(remote)).forEach((remote) => args.push('--glob=refs/remotes/' + remote));
 				}
+				const stashBaseHashes = stashes.map((stash) => stash.baseHash);
+				stashBaseHashes.filter((hash, index) => stashBaseHashes.indexOf(hash) === index).forEach((hash) => args.push(hash));
+				args.push('HEAD');
+			} else {
+				let hasRoot = false;
+				for (const ref of branchRefs) {
+					const isRemote = ref.startsWith('refs/remotes/');
+					const remote = isRemote ? remotes.filter((name) => ref.startsWith('refs/remotes/' + name + '/')).sort((a, b) => b.length - a.length)[0] || null : null;
+					if (isRemote && (remote === null || ref === 'refs/remotes/' + remote + '/HEAD')) continue;
+					if (hideBranches.includes(ref) || (isRemote && !includeRemotes) || (remote !== null && hideRemotes.includes(remote))) continue;
+					args.push(ref);
+					hasRoot = true;
+				}
+				if (includeTags) {
+					args.push('--tags');
+					hasRoot = true;
+				} else if (simplifyByDecoration) args.push('--decorate-refs-exclude=refs/tags/');
+				if (includeCommitsMentionedByReflogs) {
+					args.push('--reflog');
+					hasRoot = true;
+				}
+				const stashBaseHashes = stashes.map((stash) => stash.baseHash);
+				stashBaseHashes.filter((hash, index) => stashBaseHashes.indexOf(hash) === index).forEach((hash) => {
+					args.push(hash);
+					hasRoot = true;
+				});
+				if (headBranch === null || !hideBranches.includes(headBranch)) {
+					args.push('HEAD');
+					hasRoot = true;
+				}
+				if (!hasRoot) args.push('--max-count=0');
 			}
-			// Add the unique list of base hashes of stashes, so that commits only referenced by stashes are displayed
-			const stashBaseHashes = stashes.map((stash) => stash.baseHash);
-			stashBaseHashes.filter((hash, index) => stashBaseHashes.indexOf(hash) === index).forEach((hash) => args.push(hash));
-
-			args.push('HEAD');
 		}
 		return args;
 	}
 
-	private getLog(repo: string, branches: ReadonlyArray<string> | null, authors: ReadonlyArray<string> | null, num: number, includeTags: boolean, includeRemotes: boolean, includeCommitsMentionedByReflogs: boolean, onlyFollowFirstParent: boolean, order: CommitOrdering, remotes: ReadonlyArray<string>, hideRemotes: ReadonlyArray<string>, stashes: ReadonlyArray<GitStash>, simplifyByDecoration: boolean, pathFilter: string | null, sinceDate?: number, beforeDate?: number, startCommit?: string) {
+	private getLog(repo: string, branches: ReadonlyArray<string> | null, authors: ReadonlyArray<string> | null, num: number, includeTags: boolean, includeRemotes: boolean, includeCommitsMentionedByReflogs: boolean, onlyFollowFirstParent: boolean, order: CommitOrdering, remotes: ReadonlyArray<string>, hideRemotes: ReadonlyArray<string>, stashes: ReadonlyArray<GitStash>, simplifyByDecoration: boolean, pathFilter: string | null, hideBranches: ReadonlyArray<string> = [], headBranch: string | null = null, branchRefs: ReadonlyArray<string> | null = null, sinceDate?: number, beforeDate?: number, startCommit?: string) {
 		const args = ['-c', 'log.showSignature=false', 'log', '--max-count=' + num, '--format=' + this.gitFormatLog, '--' + order + '-order'];
 		if (sinceDate !== undefined) {
 			args.push('--after=' + sinceDate);
@@ -1945,7 +1968,7 @@ export class DataSource extends Disposable {
 		if (startCommit) {
 			args.push(startCommit);
 		} else {
-			args.push(...this.buildLogBranchArgs(branches, authors, includeTags, includeRemotes, includeCommitsMentionedByReflogs, onlyFollowFirstParent, remotes, hideRemotes, stashes, simplifyByDecoration));
+			args.push(...this.buildLogBranchArgs(branches, authors, includeTags, includeRemotes, includeCommitsMentionedByReflogs, onlyFollowFirstParent, remotes, hideRemotes, stashes, simplifyByDecoration, hideBranches, headBranch, branchRefs));
 		}
 		if (pathFilter !== null && pathFilter !== '') {
 			args.push('--full-history', '--simplify-merges', '--');
@@ -1970,9 +1993,9 @@ export class DataSource extends Disposable {
 	 * Get matching commit hashes for a path filter.
 	 * @returns Ordered matches (date DESC) and a Set for quick lookup.
 	 */
-	private getMatchingHashes(repo: string, branches: ReadonlyArray<string> | null, authors: ReadonlyArray<string> | null, num: number, includeTags: boolean, includeRemotes: boolean, includeCommitsMentionedByReflogs: boolean, onlyFollowFirstParent: boolean, order: CommitOrdering, remotes: ReadonlyArray<string>, hideRemotes: ReadonlyArray<string>, stashes: ReadonlyArray<GitStash>, simplifyByDecoration: boolean, pathFilter: string): Promise<{ matches: { hash: string, date: number }[], hashes: Set<string> }> {
+	private getMatchingHashes(repo: string, branches: ReadonlyArray<string> | null, authors: ReadonlyArray<string> | null, num: number, includeTags: boolean, includeRemotes: boolean, includeCommitsMentionedByReflogs: boolean, onlyFollowFirstParent: boolean, order: CommitOrdering, remotes: ReadonlyArray<string>, hideRemotes: ReadonlyArray<string>, stashes: ReadonlyArray<GitStash>, simplifyByDecoration: boolean, pathFilter: string, hideBranches: ReadonlyArray<string> = [], headBranch: string | null = null, branchRefs: ReadonlyArray<string> | null = null): Promise<{ matches: { hash: string, date: number }[], hashes: Set<string> }> {
 		const args = ['-c', 'log.showSignature=false', 'log', '--max-count=' + num, '--format=%H%x00%ct', '--' + order + '-order'];
-		args.push(...this.buildLogBranchArgs(branches, authors, includeTags, includeRemotes, includeCommitsMentionedByReflogs, onlyFollowFirstParent, remotes, hideRemotes, stashes, simplifyByDecoration));
+		args.push(...this.buildLogBranchArgs(branches, authors, includeTags, includeRemotes, includeCommitsMentionedByReflogs, onlyFollowFirstParent, remotes, hideRemotes, stashes, simplifyByDecoration, hideBranches, headBranch, branchRefs));
 		args.push('--');
 		args.push(...this.parsePathFilter(pathFilter));
 

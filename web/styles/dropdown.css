@@ -79,6 +79,34 @@
 .dropdownOptions.showInfo .dropdownOption{
 	padding-right:30px;
 }
+.dropdownOption.hasAction{
+	padding-right:34px;
+}
+.dropdownOptionAction{
+	position:absolute;
+	top:2px;
+	right:4px;
+	width:24px;
+	height:24px;
+	padding:0;
+	border:0;
+	background:transparent;
+	color:var(--vscode-menu-foreground);
+	cursor:pointer;
+}
+.dropdownOptionAction svg{
+	width:13px;
+	height:13px;
+	fill:currentColor;
+	opacity:0.65;
+}
+.dropdownOptionAction:hover svg,
+.dropdownOptionAction:focus-visible svg{
+	opacity:1;
+}
+.dropdownOptionAction:focus-visible{
+	outline:1px solid var(--vscode-focusBorder);
+}
 .dropdownOption.selected{
 	background-color:rgba(128,128,128,0.15);
 }

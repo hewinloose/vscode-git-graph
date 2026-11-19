@@ -209,6 +209,7 @@ export interface GitRepoState {
 	columnWidths: ColumnWidth[] | null;
 	commitOrdering: RepoCommitOrdering;
 	fileViewType: FileViewType;
+	hideBranches: string[];
 	hideRemotes: string[];
 	includeCommitsMentionedByReflogs: BooleanOverride;
 	issueLinkingConfig: IssueLinkingConfig | null;
@@ -961,6 +962,9 @@ export interface RequestLoadCommits extends RepoRequest {
 	readonly commitOrdering: CommitOrdering;
 	readonly remotes: ReadonlyArray<string>;
 	readonly hideRemotes: ReadonlyArray<string>;
+	readonly hideBranches: ReadonlyArray<string>;
+	readonly headBranch: string | null;
+	readonly branchRefs: ReadonlyArray<string>;
 	readonly stashes: ReadonlyArray<GitStash>;
 	readonly pathFilter: string | null;
 }

@@ -375,6 +375,7 @@ class Graph {
 	private onlyFollowFirstParent: boolean = false;
 	private pathFilterActive: boolean = false;
 	private expandedCommitIndex: number = -1;
+	private hiddenBranches: ReadonlyArray<string> = [];
 
 	private readonly viewElem: HTMLElement;
 	private readonly contentElem: HTMLElement;
@@ -418,12 +419,13 @@ class Graph {
 
 	/* Graph Operations */
 
-	public loadCommits(commits: ReadonlyArray<GG.GitCommit>, commitHead: string | null, commitLookup: { [hash: string]: number }, onlyFollowFirstParent: boolean, pathFilterActive: boolean = false) {
+	public loadCommits(commits: ReadonlyArray<GG.GitCommit>, commitHead: string | null, commitLookup: { [hash: string]: number }, onlyFollowFirstParent: boolean, pathFilterActive: boolean = false, hiddenBranches: ReadonlyArray<string> = []) {
 		this.commits = commits;
 		this.commitHead = commitHead;
 		this.commitLookup = commitLookup;
 		this.onlyFollowFirstParent = onlyFollowFirstParent;
 		this.pathFilterActive = pathFilterActive;
+		this.hiddenBranches = hiddenBranches;
 		this.vertices = [];
 		this.branches = [];
 		this.availableColours = [];
@@ -900,17 +902,18 @@ class Graph {
 		};
 
 		let html = '<div class="graphTooltipTitle">Commit ' + abbrevCommit(this.commits[id].hash) + '</div>';
-		if (this.commitHead !== null && typeof this.commitLookup[this.commitHead] === 'number') {
+		const headBranchHidden = this.commitHead !== null && this.commits.some((commit) => commit.hash === this.commitHead && commit.heads.some((head) => this.hiddenBranches.includes('refs/heads/' + head)));
+		if (!headBranchHidden && this.commitHead !== null && typeof this.commitLookup[this.commitHead] === 'number') {
 			html += '<div class="graphTooltipSection">This commit is ' + (childrenIncludesHead ? '' : '<b><i>not</i></b> ') + 'included in <span class="graphTooltipRef">HEAD</span></div>';
 		}
 		if (heads.length > 0 || remotes.length > 0) {
-			let branchLabels = getBranchLabels(heads, remotes), htmlRefs: string[] = [];
+			let branchLabels = getBranchLabels(heads, remotes, this.hiddenBranches), htmlRefs: string[] = [];
 			branchLabels.heads.forEach((head) => {
 				let html = head.remotes.reduce((prev, remote) => prev + '<span class="graphTooltipCombinedRef">' + escapeHtml(remote) + '</span>', '');
 				htmlRefs.push('<span class="graphTooltipRef">' + escapeHtml(head.name) + html + '</span>');
 			});
 			branchLabels.remotes.forEach((remote) => htmlRefs.push('<span class="graphTooltipRef">' + escapeHtml(remote.name) + '</span>'));
-			html += '<div class="graphTooltipSection">Branches: ' + getLimitedRefs(htmlRefs) + '</div>';
+			if (htmlRefs.length > 0) html += '<div class="graphTooltipSection">Branches: ' + getLimitedRefs(htmlRefs) + '</div>';
 		}
 		if (tags.length > 0) {
 			let htmlRefs = tags.map((tag) => '<span class="graphTooltipRef">' + escapeHtml(tag) + '</span>');

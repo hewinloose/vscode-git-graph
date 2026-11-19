@@ -23,6 +23,7 @@ export const DEFAULT_REPO_STATE: GitRepoState = {
 	columnWidths: null,
 	commitOrdering: RepoCommitOrdering.Default,
 	fileViewType: FileViewType.Default,
+	hideBranches: [],
 	hideRemotes: [],
 	includeCommitsMentionedByReflogs: BooleanOverride.Default,
 	issueLinkingConfig: null,

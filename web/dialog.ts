@@ -64,6 +64,9 @@ interface DialogCheckboxInput {
 interface DialogSelectInputOption {
 	readonly name: string;
 	readonly value: string;
+	readonly actionIcon?: string;
+	readonly actionTitle?: string;
+	readonly actionValue?: string;
 }
 
 interface DialogRadioInputOption {

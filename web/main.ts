@@ -102,7 +102,7 @@ class GitGraphView {
 			this.saveState();
 			this.clearCommits();
 			this.requestLoadRepoInfoAndCommits(true, true);
-		}, this.config.singleBranchSelect);
+		}, this.config.singleBranchSelect, null, (branch) => this.toggleBranchVisibility(branch));
 		this.authorDropdown = new Dropdown('authorDropdown', false, true, 'Authors', (values) => {
 			this.currentAuthors = values;
 			this.maxCommits = this.config.initialLoadCommits;
@@ -513,7 +513,7 @@ class GitGraphView {
 
 		this.saveState();
 
-		this.graph.loadCommits(this.commits, this.commitHead, this.commitLookup, this.onlyFollowFirstParent, pathFilterActive);
+		this.graph.loadCommits(this.commits, this.commitHead, this.commitLookup, this.onlyFollowFirstParent, pathFilterActive, this.getEffectiveHiddenBranches());
 		this.render();
 
 		if (currentRepoLoading && this.config.onRepoLoad.scrollToHead && this.commitHead !== null) {
@@ -594,7 +594,7 @@ class GitGraphView {
 		this.renderedGitBranchHead = null;
 		this.closeCommitDetails(false);
 		this.saveState();
-		this.graph.loadCommits(this.commits, this.commitHead, this.commitLookup, this.onlyFollowFirstParent);
+		this.graph.loadCommits(this.commits, this.commitHead, this.commitLookup, this.onlyFollowFirstParent, false, this.getEffectiveHiddenBranches());
 		this.tableElem.innerHTML = '';
 		this.footerElem.innerHTML = '';
 		this.renderGraph();
@@ -668,17 +668,54 @@ class GitGraphView {
 
 	public getBranchOptions(includeShowAll?: boolean): ReadonlyArray<DialogSelectInputOption> {
 		const options: DialogSelectInputOption[] = [];
-		if (includeShowAll) {
-			options.push({ name: 'Show All', value: SHOW_ALL_BRANCHES });
-		}
+		if (includeShowAll) options.push({ name: 'Show All', value: SHOW_ALL_BRANCHES });
 		options.push({ name: 'HEAD', value: 'HEAD' });
 		for (let i = 0; i < this.config.customBranchGlobPatterns.length; i++) {
 			options.push({ name: 'Glob: ' + this.config.customBranchGlobPatterns[i].name, value: this.config.customBranchGlobPatterns[i].glob });
 		}
+		const hiddenBranches = this.gitRepos[this.currentRepo]?.hideBranches || [];
 		for (let i = 0; i < this.gitBranches.length; i++) {
-			options.push({ name: this.gitBranches[i].indexOf('remotes/') === 0 ? this.gitBranches[i].substring(8) : this.gitBranches[i], value: this.gitBranches[i] });
+			const branch = this.gitBranches[i];
+			if (this.gitRemotes.some((remote) => branch === 'remotes/' + remote + '/HEAD')) continue;
+			const branchRef = this.getBranchRef(branch);
+			const isHidden = hiddenBranches.includes(branchRef);
+			options.push({
+				name: branch.indexOf('remotes/') === 0 ? branch.substring(8) : branch,
+				value: branch,
+				actionIcon: isHidden ? SVG_ICONS.eyeClosed : SVG_ICONS.eyeOpen,
+				actionTitle: (isHidden ? 'Show ' : 'Hide ') + (branch.indexOf('remotes/') === 0 ? branch.substring(8) : branch),
+				actionValue: branchRef
+			});
 		}
 		return options;
+	}
+
+	public getVisibleBranchLabels(heads: ReadonlyArray<string>, remotes: ReadonlyArray<GG.GitCommitRemote>) {
+		return getBranchLabels(heads, remotes, this.getEffectiveHiddenBranches());
+	}
+
+	public getEffectiveHiddenBranches(): ReadonlyArray<string> {
+		const hiddenBranches = this.gitRepos[this.currentRepo]?.hideBranches || [];
+		if (this.currentBranches === null) return hiddenBranches;
+		const selectedRefs = this.currentBranches.map((branch) => branch === 'HEAD' ? (this.gitBranchHead !== null ? this.getBranchRef(this.gitBranchHead) : null) : this.getBranchRef(branch));
+		return hiddenBranches.filter((branch) => !selectedRefs.includes(branch));
+	}
+
+	private getBranchRef(branch: string): string {
+		const remote = this.gitRemotes.filter((name) => branch.startsWith('remotes/' + name + '/')).sort((a, b) => b.length - a.length)[0];
+		return remote !== undefined ? 'refs/remotes/' + branch.substring(8) : 'refs/heads/' + branch;
+	}
+
+	private toggleBranchVisibility(branch: string) {
+		const hiddenBranches = this.gitRepos[this.currentRepo].hideBranches || [];
+		const nextHiddenBranches = hiddenBranches.includes(branch)
+			? hiddenBranches.filter((hiddenBranch) => hiddenBranch !== branch)
+			: hiddenBranches.concat(branch);
+		this.saveRepoStateValue(this.currentRepo, 'hideBranches', nextHiddenBranches);
+		this.branchDropdown.setOptions(this.getBranchOptions(true), this.currentBranches);
+		this.maxCommits = this.config.initialLoadCommits;
+		this.clearCommits();
+		this.requestLoadRepoInfoAndCommits(true, true);
 	}
 	public getAuthorOptions(): ReadonlyArray<DialogSelectInputOption> {
 		const options: DialogSelectInputOption[] = [];
@@ -781,12 +818,15 @@ class GitGraphView {
 			maxCommits: this.maxCommits,
 			showTags: getShowTags(repoState.showTags),
 			showRemoteBranches: getShowRemoteBranches(repoState.showRemoteBranchesV2),
+			headBranch: this.gitBranchHead !== null ? this.getBranchRef(this.gitBranchHead) : null,
 			simplifyByDecoration: this.isPathFilterActive() ? false : getSimplifyByDecoration(repoState.simplifyByDecoration),
 			includeCommitsMentionedByReflogs: getIncludeCommitsMentionedByReflogs(repoState.includeCommitsMentionedByReflogs),
 			onlyFollowFirstParent: getOnlyFollowFirstParent(repoState.onlyFollowFirstParent),
 			commitOrdering: getCommitOrdering(repoState.commitOrdering),
 			remotes: this.gitRemotes,
 			hideRemotes: repoState.hideRemotes,
+			hideBranches: this.getEffectiveHiddenBranches(),
+			branchRefs: this.gitBranches.map((branch) => this.getBranchRef(branch)),
 			stashes: this.gitStashes,
 			pathFilter: repoState.pathFilter === PATH_FILTER_WS_ALL
 				? this.getWorkspacePathsForCurrentRepo()
@@ -1203,7 +1243,6 @@ class GitGraphView {
 			? (this.tableElem.children[0].clientHeight - headerHeight - (expandedCommit !== null ? cdvHeight : 0)) / this.commits.length
 			: this.config.graph.grid.y;
 		this.config.graph.grid.offsetY = headerHeight + this.config.graph.grid.y / 2;
-
 		this.graph.render(expandedCommit);
 	}
 
@@ -1231,7 +1270,7 @@ class GitGraphView {
 
 			let message = '<span class="text">' + textFormatter.format(commit.message) + '</span>';
 			let date = formatShortDate(commit.date);
-			let branchLabels = getBranchLabels(commit.heads, commit.remotes);
+			let branchLabels = this.getVisibleBranchLabels(commit.heads, commit.remotes);
 			let refBranches = '', refTags = '', j, k, refName, remoteName, refActive, refHtml, branchCheckedOutAtCommit: string | null = null;
 
 			for (j = 0; j < branchLabels.heads.length; j++) {
@@ -4837,27 +4876,30 @@ function runAction(msg: GG.RequestMessage, action: string) {
 	sendMessage(msg);
 }
 
-function getBranchLabels(heads: ReadonlyArray<string>, remotes: ReadonlyArray<GG.GitCommitRemote>) {
+function getBranchLabels(heads: ReadonlyArray<string>, remotes: ReadonlyArray<GG.GitCommitRemote>, hiddenBranches: ReadonlyArray<string> = []) {
 	let headLabels: { name: string; remotes: string[] }[] = [], headLookup: { [name: string]: number } = {}, remoteLabels: ReadonlyArray<GG.GitCommitRemote>;
 	for (let i = 0; i < heads.length; i++) {
-		headLabels.push({ name: heads[i], remotes: [] });
-		headLookup[heads[i]] = i;
+		if (!hiddenBranches.includes('refs/heads/' + heads[i])) {
+			headLabels.push({ name: heads[i], remotes: [] });
+			headLookup[heads[i]] = headLabels.length - 1;
+		}
 	}
+	const visibleRemotes = remotes.filter((remote) => !hiddenBranches.includes('refs/remotes/' + remote.name));
 	if (initialState.config.referenceLabels.combineLocalAndRemoteBranchLabels) {
 		let remainingRemoteLabels = [];
-		for (let i = 0; i < remotes.length; i++) {
-			if (remotes[i].remote !== null) { // If the remote of the remote branch ref is known
-				let branchName = remotes[i].name.substring(remotes[i].remote!.length + 1);
+		for (let i = 0; i < visibleRemotes.length; i++) {
+			if (visibleRemotes[i].remote !== null) {
+				let branchName = visibleRemotes[i].name.substring(visibleRemotes[i].remote!.length + 1);
 				if (typeof headLookup[branchName] === 'number') {
-					headLabels[headLookup[branchName]].remotes.push(remotes[i].remote!);
+					headLabels[headLookup[branchName]].remotes.push(visibleRemotes[i].remote!);
 					continue;
 				}
 			}
-			remainingRemoteLabels.push(remotes[i]);
+			remainingRemoteLabels.push(visibleRemotes[i]);
 		}
 		remoteLabels = remainingRemoteLabels;
 	} else {
-		remoteLabels = remotes;
+		remoteLabels = visibleRemotes;
 	}
 	return { heads: headLabels, remotes: remoteLabels };
 }
