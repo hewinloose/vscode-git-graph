@@ -47,6 +47,8 @@ describe('DataSource', () => {
 	});
 	afterEach(() => {
 		dataSource.dispose();
+		jest.useRealTimers();
+		spyOnSpawn.mockReset();
 	});
 
 	const mockGitSuccessOnce = (stdout?: string, stderr?: string) => {
@@ -502,29 +504,34 @@ describe('DataSource', () => {
 		const buildArgs = (branches: ReadonlyArray<string> | null, hideBranches: ReadonlyArray<string>, headBranch: string | null, branchRefs: ReadonlyArray<string>, hideRemotes: ReadonlyArray<string> = []) => dataSource['buildLogBranchArgs'](branches, null, false, true, false, false, ['origin'], hideRemotes, [], false, hideBranches, headBranch, branchRefs);
 
 		it('Should exclude hidden local and remote roots but retain visible roots', () => {
-			const args = buildArgs(null, ['refs/heads/hidden', 'refs/remotes/origin/hidden'], 'refs/heads/hidden', ['refs/heads/main', 'refs/heads/hidden', 'refs/remotes/origin/main', 'refs/remotes/origin/hidden', 'refs/remotes/origin/HEAD']);
+			const { args, stdin } = buildArgs(null, ['refs/heads/hidden', 'refs/remotes/origin/hidden'], 'refs/heads/hidden', ['refs/heads/main', 'refs/heads/hidden', 'refs/remotes/origin/main', 'refs/remotes/origin/hidden', 'refs/remotes/origin/HEAD']);
 
-			expect(args).toContain('refs/heads/main');
-			expect(args).toContain('refs/remotes/origin/main');
-			expect(args).not.toContain('refs/heads/hidden');
-			expect(args).not.toContain('refs/remotes/origin/hidden');
+			expect(stdin).toBe('refs/heads/main\nrefs/remotes/origin/main\n');
+			expect(args).toContain('--stdin');
 			expect(args).not.toContain('HEAD');
 			expect(args).not.toContain('--max-count=0');
 		});
 
 		it('Should prevent Git from defaulting to HEAD when all branch roots are hidden', () => {
-			const args = buildArgs(null, ['refs/heads/hidden'], 'refs/heads/hidden', ['refs/heads/hidden']);
+			const { args, stdin } = buildArgs(null, ['refs/heads/hidden'], 'refs/heads/hidden', ['refs/heads/hidden']);
 
 			expect(args).toContain('--max-count=0');
 			expect(args).not.toContain('HEAD');
+			expect(stdin).toBeUndefined();
 		});
 
 		it('Should keep explicitly selected hidden branches and respect hidden remotes', () => {
-			expect(buildArgs(['hidden'], ['refs/heads/hidden'], 'refs/heads/hidden', ['refs/heads/hidden'])).toContain('hidden');
+			expect(buildArgs(['hidden'], ['refs/heads/hidden'], 'refs/heads/hidden', ['refs/heads/hidden']).args).toContain('hidden');
 
-			const args = buildArgs(null, [], null, ['refs/heads/main', 'refs/remotes/origin/main'], ['origin']);
-			expect(args).toContain('refs/heads/main');
-			expect(args).not.toContain('refs/remotes/origin/main');
+			const { stdin } = buildArgs(null, ['refs/heads/hidden'], null, ['refs/heads/main', 'refs/remotes/origin/main'], ['origin']);
+			expect(stdin).toBe('refs/heads/main\n');
+		});
+
+		it('Should use the branch snapshot even when no specific branches are hidden', () => {
+			const { args, stdin } = buildArgs(null, [], 'refs/heads/main', ['refs/heads/main', 'refs/remotes/origin/main', 'refs/remotes/origin/HEAD', 'refs/remotes/unlisted/main']);
+
+			expect(stdin).toBe('refs/heads/main\nrefs/remotes/origin/main\n');
+			expect(args).toStrictEqual(['--stdin', 'HEAD']);
 		});
 	});
 
@@ -2514,6 +2521,7 @@ describe('DataSource', () => {
 				'user.name\nGlobal Name\0' +
 				'user.email\nglobal@mhutchie.com\0'
 			);
+			mockGitSuccessOnce('     3\tLocal Name <local@mhutchie.com>\n');
 
 			// Run
 			const result = await dataSource.getConfig('/path/to/repo', ['origin']);
@@ -2521,6 +2529,7 @@ describe('DataSource', () => {
 			// Assert
 			expect(result).toStrictEqual({
 				config: {
+					authors: [{ name: 'Local Name', email: 'local@mhutchie.com' }],
 					branches: {
 						master: {
 							pushRemote: 'origin2',
@@ -2565,6 +2574,7 @@ describe('DataSource', () => {
 			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['--no-pager', 'config', '--list', '-z', '--includes'], expect.objectContaining({ cwd: '/path/to/repo' }));
 			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['--no-pager', 'config', '--list', '-z', '--includes', '--local'], expect.objectContaining({ cwd: '/path/to/repo' }));
 			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['--no-pager', 'config', '--list', '-z', '--includes', '--global'], expect.objectContaining({ cwd: '/path/to/repo' }));
+			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['shortlog', '-e', '-s', '-n', 'HEAD'], expect.objectContaining({ cwd: '/path/to/repo' }));
 		});
 
 		it('Should return the config values', async () => {
@@ -2580,6 +2590,7 @@ describe('DataSource', () => {
 			mockGitSuccessOnce(
 				'user.name\nGlobal Name\0'
 			);
+			mockGitSuccessOnce();
 
 			// Run
 			const result = await dataSource.getConfig('/path/to/repo', ['origin']);
@@ -2588,6 +2599,7 @@ describe('DataSource', () => {
 			expect(result).toStrictEqual({
 				config: {
 					branches: {},
+					authors: [],
 					diffTool: 'abc',
 					guiDiffTool: 'def',
 					pushDefault: null,
@@ -2627,6 +2639,7 @@ describe('DataSource', () => {
 			mockGitSuccessOnce(
 				'other.setting\nvalue\0'
 			);
+			mockGitSuccessOnce();
 
 			// Run
 			const result = await dataSource.getConfig('/path/to/repo', []);
@@ -2635,6 +2648,7 @@ describe('DataSource', () => {
 			expect(result).toStrictEqual({
 				config: {
 					branches: {},
+					authors: [],
 					diffTool: null,
 					guiDiffTool: null,
 					pushDefault: null,
@@ -2673,6 +2687,7 @@ describe('DataSource', () => {
 				'remote.origin.fetch\n+refs/heads/*:refs/remotes/origin/*\0'
 			);
 			mockGitThrowingErrorOnce('fatal: unable to read config file \'c:/users/michael/.gitconfig\': no such file or directory');
+			mockGitSuccessOnce();
 
 			// Run
 			const result = await dataSource.getConfig('/path/to/repo', ['origin']);
@@ -2681,6 +2696,7 @@ describe('DataSource', () => {
 			expect(result).toStrictEqual({
 				config: {
 					branches: {},
+					authors: [],
 					diffTool: 'abc',
 					guiDiffTool: 'def',
 					pushDefault: null,
@@ -2714,6 +2730,7 @@ describe('DataSource', () => {
 			mockGitThrowingErrorOnce();
 			mockGitThrowingErrorOnce();
 			mockGitThrowingErrorOnce();
+			mockGitSuccessOnce();
 
 			// Run
 			const result = await dataSource.getConfig('/path/to/repo', []);
@@ -2744,6 +2761,7 @@ describe('DataSource', () => {
 			spyOnSpawn.mockImplementationOnce(() => {
 				throw error;
 			});
+			mockGitSuccessOnce();
 
 			// Run
 			const result = await dataSource.getConfig('/path/to/repo', ['origin']);
@@ -4981,7 +4999,7 @@ describe('DataSource', () => {
 			mockGitSuccessOnce();
 
 			// Run
-			const result = await dataSource.pushBranch('/path/to/repo', 'master', 'origin', false, GitPushBranchMode.Normal);
+			const result = await dataSource.pushBranch('/path/to/repo', 'master', 'origin', false, GitPushBranchMode.Normal, false);
 
 			// Assert
 			expect(result).toBe(null);
@@ -4993,7 +5011,7 @@ describe('DataSource', () => {
 			mockGitSuccessOnce();
 
 			// Run
-			const result = await dataSource.pushBranch('/path/to/repo', 'master', 'origin', true, GitPushBranchMode.Normal);
+			const result = await dataSource.pushBranch('/path/to/repo', 'master', 'origin', true, GitPushBranchMode.Normal, false);
 
 			// Assert
 			expect(result).toBe(null);
@@ -5005,7 +5023,7 @@ describe('DataSource', () => {
 			mockGitSuccessOnce();
 
 			// Run
-			const result = await dataSource.pushBranch('/path/to/repo', 'master', 'origin', false, GitPushBranchMode.Force);
+			const result = await dataSource.pushBranch('/path/to/repo', 'master', 'origin', false, GitPushBranchMode.Force, false);
 
 			// Assert
 			expect(result).toBe(null);
@@ -5017,7 +5035,7 @@ describe('DataSource', () => {
 			mockGitSuccessOnce();
 
 			// Run
-			const result = await dataSource.pushBranch('/path/to/repo', 'master', 'origin', false, GitPushBranchMode.ForceWithLease);
+			const result = await dataSource.pushBranch('/path/to/repo', 'master', 'origin', false, GitPushBranchMode.ForceWithLease, false);
 
 			// Assert
 			expect(result).toBe(null);
@@ -5029,7 +5047,7 @@ describe('DataSource', () => {
 			mockGitThrowingErrorOnce();
 
 			// Run
-			const result = await dataSource.pushBranch('/path/to/repo', 'master', 'origin', false, GitPushBranchMode.Normal);
+			const result = await dataSource.pushBranch('/path/to/repo', 'master', 'origin', false, GitPushBranchMode.Normal, false);
 
 			// Assert
 			expect(result).toBe('error message');
@@ -5042,7 +5060,7 @@ describe('DataSource', () => {
 			mockGitSuccessOnce();
 
 			// Run
-			const result = await dataSource.pushBranchToMultipleRemotes('/path/to/repo', 'master', ['origin'], false, GitPushBranchMode.Normal);
+			const result = await dataSource.pushBranchToMultipleRemotes('/path/to/repo', 'master', ['origin'], false, GitPushBranchMode.Normal, false);
 
 			// Assert
 			expect(result).toStrictEqual([null]);
@@ -5055,7 +5073,7 @@ describe('DataSource', () => {
 			mockGitSuccessOnce();
 
 			// Run
-			const result = await dataSource.pushBranchToMultipleRemotes('/path/to/repo', 'master', ['origin', 'other-origin'], false, GitPushBranchMode.Force);
+			const result = await dataSource.pushBranchToMultipleRemotes('/path/to/repo', 'master', ['origin', 'other-origin'], false, GitPushBranchMode.Force, false);
 
 			// Assert
 			expect(result).toStrictEqual([null, null]);
@@ -5069,7 +5087,7 @@ describe('DataSource', () => {
 			mockGitThrowingErrorOnce();
 
 			// Run
-			const result = await dataSource.pushBranchToMultipleRemotes('/path/to/repo', 'master', ['origin', 'other-origin', 'another-origin'], true, GitPushBranchMode.Normal);
+			const result = await dataSource.pushBranchToMultipleRemotes('/path/to/repo', 'master', ['origin', 'other-origin', 'another-origin'], true, GitPushBranchMode.Normal, false);
 
 			// Assert
 			expect(result).toStrictEqual([null, 'error message']);
@@ -5079,7 +5097,7 @@ describe('DataSource', () => {
 
 		it('Should return an error when no remotes are specified', async () => {
 			// Run
-			const result = await dataSource.pushBranchToMultipleRemotes('/path/to/repo', 'master', [], false, GitPushBranchMode.Normal);
+			const result = await dataSource.pushBranchToMultipleRemotes('/path/to/repo', 'master', [], false, GitPushBranchMode.Normal, false);
 
 			// Assert
 			expect(result).toStrictEqual(['No remote(s) were specified to push the branch master to.']);
@@ -5478,6 +5496,7 @@ describe('DataSource', () => {
 	describe('fetchIntoLocalBranch', () => {
 		it('Should fetch a remote branch into a local branch', async () => {
 			// Setup
+			mockGitSuccessOnce('master\n');
 			mockGitSuccessOnce();
 
 			// Run
@@ -5485,11 +5504,13 @@ describe('DataSource', () => {
 
 			// Assert
 			expect(result).toBe(null);
+			expect(spyOnSpawn).toHaveBeenNthCalledWith(1, '/path/to/git', ['symbolic-ref', '--short', 'HEAD'], expect.objectContaining({ cwd: '/path/to/repo' }));
 			expect(spyOnSpawn).toBeCalledWith('/path/to/git', ['fetch', 'origin', 'master:develop'], expect.objectContaining({ cwd: '/path/to/repo' }));
 		});
 
 		it('Should (force) fetch a remote branch into a local branch', async () => {
 			// Setup
+			mockGitSuccessOnce('master\n');
 			mockGitSuccessOnce();
 
 			// Run
@@ -5502,6 +5523,7 @@ describe('DataSource', () => {
 
 		it('Should return an error message thrown by git', async () => {
 			// Setup
+			mockGitSuccessOnce('master\n');
 			mockGitThrowingErrorOnce();
 
 			// Run
@@ -5519,7 +5541,7 @@ describe('DataSource', () => {
 			vscode.mockExtensionSettingReturnValue('repository.sign.commits', false);
 
 			// Run
-			const result = await dataSource.pullBranch('/path/to/repo', 'master', 'origin', false, false);
+			const result = await dataSource.pullBranch('/path/to/repo', 'master', 'origin', false, false, false);
 
 			// Assert
 			expect(result).toBe(null);
@@ -5533,7 +5555,7 @@ describe('DataSource', () => {
 			vscode.mockExtensionSettingReturnValue('repository.sign.commits', false);
 
 			// Run
-			const result = await dataSource.pullBranch('/path/to/repo', 'master', 'origin', true, false);
+			const result = await dataSource.pullBranch('/path/to/repo', 'master', 'origin', true, false, false);
 
 			// Assert
 			expect(result).toBe(null);
@@ -5547,7 +5569,7 @@ describe('DataSource', () => {
 			vscode.mockExtensionSettingReturnValue('repository.sign.commits', true);
 
 			// Run
-			const result = await dataSource.pullBranch('/path/to/repo', 'master', 'origin', true, false);
+			const result = await dataSource.pullBranch('/path/to/repo', 'master', 'origin', true, false, false);
 
 			// Assert
 			expect(result).toBe(null);
@@ -5564,7 +5586,7 @@ describe('DataSource', () => {
 			vscode.mockExtensionSettingReturnValue('dialog.pullBranch.squashMessageFormat', 'Default');
 
 			// Run
-			const result = await dataSource.pullBranch('/path/to/repo', 'master', 'origin', false, true);
+			const result = await dataSource.pullBranch('/path/to/repo', 'master', 'origin', false, true, false);
 
 			// Assert
 			expect(result).toBe(null);
@@ -5585,7 +5607,7 @@ describe('DataSource', () => {
 			vscode.mockExtensionSettingReturnValue('dialog.pullBranch.squashMessageFormat', 'Default');
 
 			// Run
-			const result = await dataSource.pullBranch('/path/to/repo', 'master', 'origin', false, true);
+			const result = await dataSource.pullBranch('/path/to/repo', 'master', 'origin', false, true, false);
 
 			// Assert
 			expect(result).toBe(null);
@@ -5604,7 +5626,7 @@ describe('DataSource', () => {
 			vscode.mockExtensionSettingReturnValue('repository.sign.commits', false);
 
 			// Run
-			const result = await dataSource.pullBranch('/path/to/repo', 'master', 'origin', false, true);
+			const result = await dataSource.pullBranch('/path/to/repo', 'master', 'origin', false, true, false);
 
 			// Assert
 			expect(result).toBe(null);
@@ -5620,7 +5642,7 @@ describe('DataSource', () => {
 			vscode.mockExtensionSettingReturnValue('repository.sign.commits', false);
 
 			// Run
-			const result = await dataSource.pullBranch('/path/to/repo', 'master', 'origin', false, true);
+			const result = await dataSource.pullBranch('/path/to/repo', 'master', 'origin', false, true, false);
 
 			// Assert
 			expect(result).toBe(null);
@@ -5638,7 +5660,7 @@ describe('DataSource', () => {
 			vscode.mockExtensionSettingReturnValue('dialog.pullBranch.squashMessageFormat', 'Default');
 
 			// Run
-			const result = await dataSource.pullBranch('/path/to/repo', 'master', 'origin', true, true);
+			const result = await dataSource.pullBranch('/path/to/repo', 'master', 'origin', true, true, false);
 
 			// Assert
 			expect(result).toBe(null);
@@ -5657,7 +5679,7 @@ describe('DataSource', () => {
 			vscode.mockExtensionSettingReturnValue('dialog.pullBranch.squashMessageFormat', 'Git SQUASH_MSG');
 
 			// Run
-			const result = await dataSource.pullBranch('/path/to/repo', 'master', 'origin', false, true);
+			const result = await dataSource.pullBranch('/path/to/repo', 'master', 'origin', false, true, false);
 
 			// Assert
 			expect(result).toBe(null);
@@ -5673,7 +5695,7 @@ describe('DataSource', () => {
 			vscode.mockExtensionSettingReturnValue('repository.sign.commits', false);
 
 			// Run
-			const result = await dataSource.pullBranch('/path/to/repo', 'master', 'origin', false, true);
+			const result = await dataSource.pullBranch('/path/to/repo', 'master', 'origin', false, true, false);
 
 			// Assert
 			expect(result).toBe('error message');
@@ -5689,7 +5711,7 @@ describe('DataSource', () => {
 			vscode.mockExtensionSettingReturnValue('dialog.pullBranch.squashMessageFormat', 'Default');
 
 			// Run
-			const result = await dataSource.pullBranch('/path/to/repo', 'master', 'origin', false, true);
+			const result = await dataSource.pullBranch('/path/to/repo', 'master', 'origin', false, true, false);
 
 			// Assert
 			expect(result).toBe('error message');
@@ -5729,7 +5751,7 @@ describe('DataSource', () => {
 			vscode.mockExtensionSettingReturnValue('repository.sign.commits', false);
 
 			// Run
-			const result = await dataSource.merge('/path/to/repo', 'develop', MergeActionOn.Branch, false, false, false, false);
+			const result = await dataSource.merge('/path/to/repo', 'develop', MergeActionOn.Branch, false, false, false, false, false);
 
 			// Assert
 			expect(result).toBe(null);
@@ -5743,7 +5765,7 @@ describe('DataSource', () => {
 			vscode.mockExtensionSettingReturnValue('repository.sign.commits', false);
 
 			// Run
-			const result = await dataSource.merge('/path/to/repo', 'develop', MergeActionOn.Branch, true, false, false, false);
+			const result = await dataSource.merge('/path/to/repo', 'develop', MergeActionOn.Branch, true, false, false, false, false);
 
 			// Assert
 			expect(result).toBe(null);
@@ -5757,7 +5779,7 @@ describe('DataSource', () => {
 			vscode.mockExtensionSettingReturnValue('repository.sign.commits', true);
 
 			// Run
-			const result = await dataSource.merge('/path/to/repo', 'develop', MergeActionOn.Branch, true, false, false, false);
+			const result = await dataSource.merge('/path/to/repo', 'develop', MergeActionOn.Branch, true, false, false, false, false);
 
 			// Assert
 			expect(result).toBe(null);
@@ -5774,7 +5796,7 @@ describe('DataSource', () => {
 			vscode.mockExtensionSettingReturnValue('dialog.merge.squashMessageFormat', 'Default');
 
 			// Run
-			const result = await dataSource.merge('/path/to/repo', 'develop', MergeActionOn.Branch, false, false, true, false);
+			const result = await dataSource.merge('/path/to/repo', 'develop', MergeActionOn.Branch, false, false, true, false, false);
 
 			// Assert
 			expect(result).toBe(null);
@@ -5795,7 +5817,7 @@ describe('DataSource', () => {
 			vscode.mockExtensionSettingReturnValue('dialog.merge.squashMessageFormat', 'Default');
 
 			// Run
-			const result = await dataSource.merge('/path/to/repo', 'origin/develop', MergeActionOn.RemoteTrackingBranch, false, false, true, false);
+			const result = await dataSource.merge('/path/to/repo', 'origin/develop', MergeActionOn.RemoteTrackingBranch, false, false, true, false, false);
 
 			// Assert
 			expect(result).toBe(null);
@@ -5814,7 +5836,7 @@ describe('DataSource', () => {
 			vscode.mockExtensionSettingReturnValue('dialog.merge.squashMessageFormat', 'Default');
 
 			// Run
-			const result = await dataSource.merge('/path/to/repo', '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b', MergeActionOn.Commit, false, false, true, false);
+			const result = await dataSource.merge('/path/to/repo', '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b', MergeActionOn.Commit, false, false, true, false, false);
 
 			// Assert
 			expect(result).toBe(null);
@@ -5833,7 +5855,7 @@ describe('DataSource', () => {
 			vscode.mockExtensionSettingReturnValue('dialog.merge.squashMessageFormat', 'Default');
 
 			// Run
-			const result = await dataSource.merge('/path/to/repo', 'develop', MergeActionOn.Branch, false, false, true, false);
+			const result = await dataSource.merge('/path/to/repo', 'develop', MergeActionOn.Branch, false, false, true, false, false);
 
 			// Assert
 			expect(result).toBe(null);
@@ -5854,7 +5876,7 @@ describe('DataSource', () => {
 			vscode.mockExtensionSettingReturnValue('dialog.merge.squashMessageFormat', 'Git SQUASH_MSG');
 
 			// Run
-			const result = await dataSource.merge('/path/to/repo', 'develop', MergeActionOn.Branch, false, false, true, false);
+			const result = await dataSource.merge('/path/to/repo', 'develop', MergeActionOn.Branch, false, false, true, false, false);
 
 			// Assert
 			expect(result).toBe(null);
@@ -5871,7 +5893,7 @@ describe('DataSource', () => {
 			vscode.mockExtensionSettingReturnValue('repository.sign.commits', false);
 
 			// Run
-			const result = await dataSource.merge('/path/to/repo', 'develop', MergeActionOn.Branch, false, false, true, false);
+			const result = await dataSource.merge('/path/to/repo', 'develop', MergeActionOn.Branch, false, false, true, false, false);
 
 			// Assert
 			expect(result).toBe(null);
@@ -5886,7 +5908,7 @@ describe('DataSource', () => {
 			vscode.mockExtensionSettingReturnValue('repository.sign.commits', false);
 
 			// Run
-			const result = await dataSource.merge('/path/to/repo', 'develop', MergeActionOn.Branch, false, false, false, true);
+			const result = await dataSource.merge('/path/to/repo', 'develop', MergeActionOn.Branch, false, false, false, false, true);
 
 			// Assert
 			expect(result).toBe(null);
@@ -5900,7 +5922,7 @@ describe('DataSource', () => {
 			vscode.mockExtensionSettingReturnValue('repository.sign.commits', false);
 
 			// Run
-			const result = await dataSource.merge('/path/to/repo', 'develop', MergeActionOn.Branch, false, false, true, true);
+			const result = await dataSource.merge('/path/to/repo', 'develop', MergeActionOn.Branch, false, false, true, false, true);
 
 			// Assert
 			expect(result).toBe(null);
@@ -5914,7 +5936,7 @@ describe('DataSource', () => {
 			vscode.mockExtensionSettingReturnValue('repository.sign.commits', false);
 
 			// Run
-			const result = await dataSource.merge('/path/to/repo', 'develop', MergeActionOn.Branch, true, false, true, true);
+			const result = await dataSource.merge('/path/to/repo', 'develop', MergeActionOn.Branch, true, false, true, false, true);
 
 			// Assert
 			expect(result).toBe(null);
@@ -5928,7 +5950,7 @@ describe('DataSource', () => {
 			vscode.mockExtensionSettingReturnValue('repository.sign.commits', false);
 
 			// Run
-			const result = await dataSource.merge('/path/to/repo', 'develop', MergeActionOn.Branch, false, false, true, false);
+			const result = await dataSource.merge('/path/to/repo', 'develop', MergeActionOn.Branch, false, false, true, false, false);
 
 			// Assert
 			expect(result).toBe('error message');
@@ -5943,7 +5965,7 @@ describe('DataSource', () => {
 			vscode.mockExtensionSettingReturnValue('repository.sign.commits', false);
 
 			// Run
-			const result = await dataSource.merge('/path/to/repo', 'develop', MergeActionOn.Branch, false, false, true, false);
+			const result = await dataSource.merge('/path/to/repo', 'develop', MergeActionOn.Branch, false, false, true, false, false);
 
 			// Assert
 			expect(result).toBe('error message');
@@ -6017,10 +6039,10 @@ describe('DataSource', () => {
 			const resultPromise = dataSource.rebase('/path/to/repo', 'develop', RebaseActionOn.Branch, false, true);
 
 			// Assert
-			expect(setTimeout).toHaveBeenCalledWith(expect.anything(), 1000);
+			expect(jest.getTimerCount()).toBe(1);
 
 			// Run
-			jest.runOnlyPendingTimers();
+			jest.advanceTimersByTime(1000);
 			jest.useRealTimers();
 			const result = await resultPromise;
 
@@ -6040,10 +6062,10 @@ describe('DataSource', () => {
 			const resultPromise = dataSource.rebase('/path/to/repo', '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b', RebaseActionOn.Commit, false, true);
 
 			// Assert
-			expect(setTimeout).toHaveBeenCalledWith(expect.anything(), 1000);
+			expect(jest.getTimerCount()).toBe(1);
 
 			// Run
-			jest.runOnlyPendingTimers();
+			jest.advanceTimersByTime(1000);
 			jest.useRealTimers();
 			const result = await resultPromise;
 
@@ -6063,10 +6085,10 @@ describe('DataSource', () => {
 			const resultPromise = dataSource.rebase('/path/to/repo', 'develop', RebaseActionOn.Branch, false, true);
 
 			// Assert
-			expect(setTimeout).toHaveBeenCalledWith(expect.anything(), 1000);
+			expect(jest.getTimerCount()).toBe(1);
 
 			// Run
-			jest.runOnlyPendingTimers();
+			jest.advanceTimersByTime(1000);
 			jest.useRealTimers();
 			const result = await resultPromise;
 
@@ -6739,7 +6761,7 @@ describe('DataSource', () => {
 			const resultPromise = dataSource.openExternalDirDiff('/path/to/repo', '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b', '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b', true);
 
 			// Assert
-			expect(setTimeout).toHaveBeenCalledWith(expect.anything(), 1500);
+			expect(jest.getTimerCount()).toBe(2);
 
 			// Run
 			jest.runOnlyPendingTimers();
@@ -6762,7 +6784,7 @@ describe('DataSource', () => {
 			const resultPromise = dataSource.openExternalDirDiff('/path/to/repo', '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b', '2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c', true);
 
 			// Assert
-			expect(setTimeout).toHaveBeenCalledWith(expect.anything(), 1500);
+			expect(jest.getTimerCount()).toBe(2);
 
 			// Run
 			jest.runOnlyPendingTimers();
@@ -6785,7 +6807,7 @@ describe('DataSource', () => {
 			const resultPromise = dataSource.openExternalDirDiff('/path/to/repo', utils.UNCOMMITTED, utils.UNCOMMITTED, true);
 
 			// Assert
-			expect(setTimeout).toHaveBeenCalledWith(expect.anything(), 1500);
+			expect(jest.getTimerCount()).toBe(2);
 
 			// Run
 			jest.runOnlyPendingTimers();
@@ -6808,7 +6830,7 @@ describe('DataSource', () => {
 			const resultPromise = dataSource.openExternalDirDiff('/path/to/repo', '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b', utils.UNCOMMITTED, true);
 
 			// Assert
-			expect(setTimeout).toHaveBeenCalledWith(expect.anything(), 1500);
+			expect(jest.getTimerCount()).toBe(2);
 
 			// Run
 			jest.runOnlyPendingTimers();
@@ -6832,7 +6854,7 @@ describe('DataSource', () => {
 			const resultPromise = dataSource.openExternalDirDiff('/path/to/repo', '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b', '2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c', false);
 
 			// Assert
-			expect(setTimeout).toHaveBeenCalledWith(expect.anything(), 1500);
+			expect(jest.getTimerCount()).toBe(1);
 
 			// Run
 			jest.runOnlyPendingTimers();
@@ -6866,7 +6888,7 @@ describe('DataSource', () => {
 			const resultPromise = dataSource.openExternalDirDiff('/path/to/repo', '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b', utils.UNCOMMITTED, true);
 
 			// Assert
-			expect(setTimeout).toHaveBeenCalledWith(expect.anything(), 1500);
+			expect(jest.getTimerCount()).toBe(2);
 
 			// Run
 			jest.runOnlyPendingTimers();

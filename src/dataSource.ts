@@ -1894,8 +1894,8 @@ export class DataSource extends Disposable {
 	/**
 	 * Build the common branch/remote/tag arguments for git log commands.
 	 */
-	private buildLogBranchArgs(branches: ReadonlyArray<string> | null, authors: ReadonlyArray<string> | null, includeTags: boolean, includeRemotes: boolean, includeCommitsMentionedByReflogs: boolean, onlyFollowFirstParent: boolean, remotes: ReadonlyArray<string>, hideRemotes: ReadonlyArray<string>, stashes: ReadonlyArray<GitStash>, simplifyByDecoration: boolean, hideBranches: ReadonlyArray<string> = [], headBranch: string | null = null, branchRefs: ReadonlyArray<string> | null = null): string[] {
-		const args: string[] = [];
+	private buildLogBranchArgs(branches: ReadonlyArray<string> | null, authors: ReadonlyArray<string> | null, includeTags: boolean, includeRemotes: boolean, includeCommitsMentionedByReflogs: boolean, onlyFollowFirstParent: boolean, remotes: ReadonlyArray<string>, hideRemotes: ReadonlyArray<string>, stashes: ReadonlyArray<GitStash>, simplifyByDecoration: boolean, hideBranches: ReadonlyArray<string> = [], headBranch: string | null = null, branchRefs: ReadonlyArray<string> | null = null) {
+		const args: string[] = [], revisions: string[] = [];
 		if (simplifyByDecoration) {
 			args.push('--simplify-by-decoration');
 		}
@@ -1912,53 +1912,41 @@ export class DataSource extends Disposable {
 				args.push(branches[i]);
 			}
 		} else {
-			if (branchRefs === null) {
-				args.push('--branches');
-				if (includeTags) args.push('--tags');
-				else if (simplifyByDecoration) args.push('--decorate-refs-exclude=refs/tags/');
-				if (includeCommitsMentionedByReflogs) args.push('--reflog');
-				if (includeRemotes) {
-					if (hideRemotes.length === 0) args.push('--remotes');
-					else remotes.filter((remote) => !hideRemotes.includes(remote)).forEach((remote) => args.push('--glob=refs/remotes/' + remote));
-				}
-				const stashBaseHashes = stashes.map((stash) => stash.baseHash);
-				stashBaseHashes.filter((hash, index) => stashBaseHashes.indexOf(hash) === index).forEach((hash) => args.push(hash));
-				args.push('HEAD');
-			} else {
-				let hasRoot = false;
+			if (branchRefs !== null) {
+				const hiddenRefs = new Set(hideBranches);
+				const orderedRemotes = [...remotes].sort((a, b) => b.length - a.length);
 				for (const ref of branchRefs) {
-					const isRemote = ref.startsWith('refs/remotes/');
-					const remote = isRemote ? remotes.filter((name) => ref.startsWith('refs/remotes/' + name + '/')).sort((a, b) => b.length - a.length)[0] || null : null;
-					if (isRemote && (remote === null || ref === 'refs/remotes/' + remote + '/HEAD')) continue;
-					if (hideBranches.includes(ref) || (isRemote && !includeRemotes) || (remote !== null && hideRemotes.includes(remote))) continue;
-					args.push(ref);
-					hasRoot = true;
+					if (hiddenRefs.has(ref)) continue;
+					if (ref.startsWith('refs/remotes/')) {
+						if (!includeRemotes) continue;
+						const remote = orderedRemotes.find((name) => ref.startsWith('refs/remotes/' + name + '/'));
+						if (remote === undefined || hideRemotes.includes(remote) || ref === 'refs/remotes/' + remote + '/HEAD') continue;
+					}
+					revisions.push(ref);
 				}
-				if (includeTags) {
-					args.push('--tags');
-					hasRoot = true;
-				} else if (simplifyByDecoration) args.push('--decorate-refs-exclude=refs/tags/');
-				if (includeCommitsMentionedByReflogs) {
-					args.push('--reflog');
-					hasRoot = true;
-				}
-				const stashBaseHashes = stashes.map((stash) => stash.baseHash);
-				stashBaseHashes.filter((hash, index) => stashBaseHashes.indexOf(hash) === index).forEach((hash) => {
-					args.push(hash);
-					hasRoot = true;
-				});
-				if (headBranch === null || !hideBranches.includes(headBranch)) {
-					args.push('HEAD');
-					hasRoot = true;
-				}
-				if (!hasRoot) args.push('--max-count=0');
+				// Passing every visible ref as an argument can exceed the OS command-line limit.
+				if (revisions.length > 0) args.push('--stdin');
+			} else {
+				args.push('--branches');
 			}
+			if (includeTags) args.push('--tags');
+			else if (simplifyByDecoration) args.push('--decorate-refs-exclude=refs/tags/');
+			if (includeCommitsMentionedByReflogs) args.push('--reflog');
+			if (branchRefs === null && includeRemotes) {
+				if (hideRemotes.length === 0) args.push('--remotes');
+				else remotes.filter((remote) => !hideRemotes.includes(remote)).forEach((remote) => args.push('--glob=refs/remotes/' + remote));
+			}
+			const stashBaseHashes = new Set(stashes.map((stash) => stash.baseHash));
+			args.push(...stashBaseHashes);
+			if (branchRefs === null || headBranch === null || !hideBranches.includes(headBranch)) args.push('HEAD');
+			else if (revisions.length === 0 && !includeTags && !includeCommitsMentionedByReflogs && stashBaseHashes.size === 0) args.push('--max-count=0');
 		}
-		return args;
+		return { args, stdin: revisions.length > 0 ? revisions.join('\n') + '\n' : undefined };
 	}
 
 	private getLog(repo: string, branches: ReadonlyArray<string> | null, authors: ReadonlyArray<string> | null, num: number, includeTags: boolean, includeRemotes: boolean, includeCommitsMentionedByReflogs: boolean, onlyFollowFirstParent: boolean, order: CommitOrdering, remotes: ReadonlyArray<string>, hideRemotes: ReadonlyArray<string>, stashes: ReadonlyArray<GitStash>, simplifyByDecoration: boolean, pathFilter: string | null, hideBranches: ReadonlyArray<string> = [], headBranch: string | null = null, branchRefs: ReadonlyArray<string> | null = null, sinceDate?: number, beforeDate?: number, startCommit?: string) {
 		const args = ['-c', 'log.showSignature=false', 'log', '--max-count=' + num, '--format=' + this.gitFormatLog, '--' + order + '-order'];
+		let stdin: string | undefined;
 		if (sinceDate !== undefined) {
 			args.push('--after=' + sinceDate);
 		}
@@ -1968,7 +1956,9 @@ export class DataSource extends Disposable {
 		if (startCommit) {
 			args.push(startCommit);
 		} else {
-			args.push(...this.buildLogBranchArgs(branches, authors, includeTags, includeRemotes, includeCommitsMentionedByReflogs, onlyFollowFirstParent, remotes, hideRemotes, stashes, simplifyByDecoration, hideBranches, headBranch, branchRefs));
+			const logRoots = this.buildLogBranchArgs(branches, authors, includeTags, includeRemotes, includeCommitsMentionedByReflogs, onlyFollowFirstParent, remotes, hideRemotes, stashes, simplifyByDecoration, hideBranches, headBranch, branchRefs);
+			args.push(...logRoots.args);
+			stdin = logRoots.stdin;
 		}
 		if (pathFilter !== null && pathFilter !== '') {
 			args.push('--full-history', '--simplify-merges', '--');
@@ -1986,7 +1976,7 @@ export class DataSource extends Disposable {
 				commits.push({ hash: line[0], parents: line[1] !== '' ? line[1].split(' ') : [], author: line[2], email: line[3], date: parseInt(line[4]), message: line[5] });
 			}
 			return commits;
-		});
+		}, stdin);
 	}
 
 	/**
@@ -1995,7 +1985,8 @@ export class DataSource extends Disposable {
 	 */
 	private getMatchingHashes(repo: string, branches: ReadonlyArray<string> | null, authors: ReadonlyArray<string> | null, num: number, includeTags: boolean, includeRemotes: boolean, includeCommitsMentionedByReflogs: boolean, onlyFollowFirstParent: boolean, order: CommitOrdering, remotes: ReadonlyArray<string>, hideRemotes: ReadonlyArray<string>, stashes: ReadonlyArray<GitStash>, simplifyByDecoration: boolean, pathFilter: string, hideBranches: ReadonlyArray<string> = [], headBranch: string | null = null, branchRefs: ReadonlyArray<string> | null = null): Promise<{ matches: { hash: string, date: number }[], hashes: Set<string> }> {
 		const args = ['-c', 'log.showSignature=false', 'log', '--max-count=' + num, '--format=%H%x00%ct', '--' + order + '-order'];
-		args.push(...this.buildLogBranchArgs(branches, authors, includeTags, includeRemotes, includeCommitsMentionedByReflogs, onlyFollowFirstParent, remotes, hideRemotes, stashes, simplifyByDecoration, hideBranches, headBranch, branchRefs));
+		const logRoots = this.buildLogBranchArgs(branches, authors, includeTags, includeRemotes, includeCommitsMentionedByReflogs, onlyFollowFirstParent, remotes, hideRemotes, stashes, simplifyByDecoration, hideBranches, headBranch, branchRefs);
+		args.push(...logRoots.args);
 		args.push('--');
 		args.push(...this.parsePathFilter(pathFilter));
 
@@ -2010,7 +2001,7 @@ export class DataSource extends Disposable {
 				hashes.add(parts[0]);
 			}
 			return { matches, hashes };
-		});
+		}, logRoots.stdin);
 	}
 
 	/**
@@ -2332,9 +2323,10 @@ export class DataSource extends Disposable {
 	 * @param args The arguments to pass to Git.
 	 * @param repo The repository to run the command in.
 	 * @param resolveValue A callback invoked to resolve the data from `stdout`.
+	 * @param stdin Optional input to write to Git's standard input.
 	 */
-	private spawnGit<T>(args: string[], repo: string, resolveValue: { (stdout: string): T }) {
-		return this._spawnGit(args, repo, (stdout) => resolveValue(stdout.toString()));
+	private spawnGit<T>(args: string[], repo: string, resolveValue: { (stdout: string): T }, stdin?: string) {
+		return this._spawnGit(args, repo, (stdout) => resolveValue(stdout.toString()), false, stdin);
 	}
 
 	/**
@@ -2343,17 +2335,19 @@ export class DataSource extends Disposable {
 	 * @param repo The repository to run the command in.
 	 * @param resolveValue A callback invoked to resolve the data from `stdout` and `stderr`.
 	 * @param ignoreExitCode Ignore the exit code returned by Git (default: `FALSE`).
+	 * @param stdin Optional input to write to Git's standard input.
 	 */
-	private _spawnGit<T>(args: string[], repo: string, resolveValue: { (stdout: Buffer, stderr: string): T }, ignoreExitCode: boolean = false) {
+	private _spawnGit<T>(args: string[], repo: string, resolveValue: { (stdout: Buffer, stderr: string): T }, ignoreExitCode: boolean = false, stdin?: string) {
 		return new Promise<T>((resolve, reject) => {
 			if (this.gitExecutable === null) {
 				return reject(UNABLE_TO_FIND_GIT_MSG);
 			}
 
-			resolveSpawnOutput(cp.spawn(this.gitExecutable.path, args, {
+			const git = cp.spawn(this.gitExecutable.path, args, {
 				cwd: repo,
 				env: Object.assign({}, process.env, this.askpassEnv)
-			})).then((values) => {
+			});
+			resolveSpawnOutput(git).then((values) => {
 				const status = values[0], stdout = values[1], stderr = values[2];
 				if (status.code === 0 || ignoreExitCode) {
 					resolve(resolveValue(stdout, stderr));
@@ -2361,6 +2355,11 @@ export class DataSource extends Disposable {
 					reject(getErrorMessage(status.error, stdout, stderr));
 				}
 			});
+			if (stdin !== undefined && git.stdin !== null) {
+				// A failed Git command may close stdin early. Report its spawn or exit error.
+				git.stdin.on('error', () => { });
+				git.stdin.end(stdin);
+			}
 
 			this.logger.logCmd('git', args);
 		});

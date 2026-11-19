@@ -284,9 +284,11 @@ describe('Config', () => {
 			expect(value).toStrictEqual({
 				branch: {
 					checkout: true,
+					createBranch: true,
 					rename: true,
 					delete: true,
 					merge: true,
+					pull: true,
 					rebase: true,
 					push: true,
 					viewIssue: true,
@@ -324,6 +326,7 @@ describe('Config', () => {
 				},
 				remoteBranch: {
 					checkout: true,
+					createBranch: true,
 					delete: true,
 					fetch: true,
 					merge: true,
@@ -368,9 +371,11 @@ describe('Config', () => {
 			expect(value).toStrictEqual({
 				branch: {
 					checkout: true,
+					createBranch: true,
 					rename: true,
 					delete: true,
 					merge: true,
+					pull: true,
 					rebase: true,
 					push: true,
 					viewIssue: true,
@@ -408,6 +413,7 @@ describe('Config', () => {
 				},
 				remoteBranch: {
 					checkout: true,
+					createBranch: true,
 					delete: true,
 					fetch: true,
 					merge: true,
@@ -470,9 +476,11 @@ describe('Config', () => {
 			expect(value).toStrictEqual({
 				branch: {
 					checkout: true,
+					createBranch: true,
 					rename: false,
 					delete: true,
 					merge: true,
+					pull: true,
 					rebase: true,
 					push: true,
 					viewIssue: true,
@@ -510,6 +518,7 @@ describe('Config', () => {
 				},
 				remoteBranch: {
 					checkout: true,
+					createBranch: true,
 					delete: true,
 					fetch: false,
 					merge: true,

@@ -24,14 +24,30 @@ let mockedWebviews: { panel: vscode.WebviewPanel, mocks: WebviewPanelMocks }[] =
 export const mocks = {
 	extensionContext: {
 		asAbsolutePath: jest.fn(),
+		environmentVariableCollection: {
+			persistent: true,
+			replace: jest.fn(),
+			append: jest.fn(),
+			prepend: jest.fn(),
+			get: jest.fn(),
+			forEach: jest.fn(),
+			delete: jest.fn(),
+			clear: jest.fn()
+		},
+		extensionMode: 3, // vscode.ExtensionMode.Test
+		get extensionUri() { return Uri.file(this.extensionPath); },
 		extensionPath: '/path/to/extension',
 		globalState: {
 			get: jest.fn(),
-			update: jest.fn()
+			update: jest.fn(),
+			setKeysForSync: jest.fn()
 		},
 		globalStoragePath: '/path/to/globalStorage',
+		get globalStorageUri() { return Uri.file(this.globalStoragePath); },
 		logPath: '/path/to/logs',
+		get logUri() { return Uri.file(this.logPath); },
 		storagePath: '/path/to/storage',
+		get storageUri() { return Uri.file(this.storagePath); },
 		subscriptions: [],
 		workspaceState: {
 			get: jest.fn(),

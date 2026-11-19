@@ -7,6 +7,10 @@ describe('BufferedQueue', () => {
 		jest.useFakeTimers();
 	});
 
+	afterEach(() => {
+		jest.useRealTimers();
+	});
+
 	it('Should add items to the queue, and then process them once the buffer has expired', async () => {
 		// Setup
 		const onItem = jest.fn(() => Promise.resolve(true)), onChanges = jest.fn(() => { });
@@ -20,7 +24,7 @@ describe('BufferedQueue', () => {
 		// Assert
 		expect(queue['queue']).toStrictEqual(['a', 'b', 'c']);
 		expect(queue['processing']).toBe(false);
-		expect(clearTimeout).toHaveBeenCalledTimes(2);
+		expect(jest.getTimerCount()).toBe(1);
 
 		// Run
 		jest.runOnlyPendingTimers();
@@ -144,10 +148,11 @@ describe('BufferedQueue', () => {
 			queue.enqueue('a');
 
 			// Assert
-			expect(setTimeout).toHaveBeenCalledWith(expect.anything(), 1000);
+			jest.advanceTimersByTime(999);
+			expect(onItem).not.toHaveBeenCalled();
 
 			// Run
-			jest.runOnlyPendingTimers();
+			jest.advanceTimersByTime(1);
 			jest.useRealTimers();
 
 			// Assert
@@ -166,10 +171,11 @@ describe('BufferedQueue', () => {
 			queue.enqueue('a');
 
 			// Assert
-			expect(setTimeout).toHaveBeenCalledWith(expect.anything(), 128);
+			jest.advanceTimersByTime(127);
+			expect(onItem).not.toHaveBeenCalled();
 
 			// Run
-			jest.runOnlyPendingTimers();
+			jest.advanceTimersByTime(1);
 			jest.useRealTimers();
 
 			// Assert

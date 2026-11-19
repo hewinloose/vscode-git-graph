@@ -12,7 +12,8 @@ import { AvatarEvent, AvatarManager } from '../src/avatarManager';
 import { DataSource } from '../src/dataSource';
 import { decodeDiffDocUri } from '../src/diffDocProvider';
 import { ExtensionState } from '../src/extensionState';
-import { GitGraphView, standardiseCspSource } from '../src/gitGraphView';
+import { standardiseCspSource } from '../src/baseGitGraphView';
+import { GitGraphView } from '../src/gitGraphView';
 import { Logger } from '../src/logger';
 import { RepoChangeEvent, RepoManager } from '../src/repoManager';
 import { CodeReview, CommitOrdering, GitCommitStash, GitConfigLocation, GitFileStatus, GitGraphViewGlobalState, GitGraphViewWorkspaceState, GitPushBranchMode, GitResetMode, MergeActionOn, PullRequestConfig, PullRequestProvider, RebaseActionOn, RequestMessage, ResponseMessage, TagType } from '../src/types';
@@ -101,7 +102,7 @@ describe('GitGraphView', () => {
 			// Assert
 			expect(vscode.window.createWebviewPanel).toHaveBeenCalledWith('git-graph', 'Git Graph', vscode.ViewColumn.Two, {
 				enableScripts: true,
-				localResourceRoots: [vscode.Uri.file(path.join('/path/to/extension', 'media'))],
+				localResourceRoots: [vscode.Uri.file('/path/to/extension/media')],
 				retainContextWhenHidden: true
 			});
 			expect(spyOnLog).toHaveBeenCalledWith('Created Git Graph View');
@@ -150,6 +151,7 @@ describe('GitGraphView', () => {
 				{
 					command: 'loadRepos',
 					lastActiveRepo: null,
+					workspaceFolderPaths: { '/path/to/repo': [] },
 					loadViewTo: { repo: '/path/to/repo' },
 					repos: {
 						'/path/to/repo': mockRepoState()
@@ -164,7 +166,7 @@ describe('GitGraphView', () => {
 
 			// Assert
 			const mockedWebviewPanel = vscode.getMockedWebviewPanel(0);
-			expect(spyOnLog).toHaveBeenCalledWith('Created Git Graph View (active repo: /path/to/repo)');
+			expect(spyOnLog).toHaveBeenCalledWith('Created Git Graph View');
 			expect(mockedWebviewPanel.panel.webview.html).toContain('"loadViewTo":{"repo":"/path/to/repo"}');
 		});
 
@@ -178,7 +180,7 @@ describe('GitGraphView', () => {
 			// Assert
 			expect(vscode.window.createWebviewPanel).toHaveBeenCalledWith('git-graph', 'Git Graph', vscode.ViewColumn.One, {
 				enableScripts: true,
-				localResourceRoots: [vscode.Uri.file(path.join('/path/to/extension', 'media'))],
+				localResourceRoots: [vscode.Uri.file('/path/to/extension/media')],
 				retainContextWhenHidden: true
 			});
 			expect(spyOnLog).toHaveBeenCalledWith('Created Git Graph View');
@@ -194,7 +196,7 @@ describe('GitGraphView', () => {
 			// Assert
 			expect(vscode.window.createWebviewPanel).toHaveBeenCalledWith('git-graph', 'Git Graph', vscode.ViewColumn.One, {
 				enableScripts: true,
-				localResourceRoots: [vscode.Uri.file(path.join('/path/to/extension', 'media'))],
+				localResourceRoots: [vscode.Uri.file('/path/to/extension/media')],
 				retainContextWhenHidden: true
 			});
 			expect(spyOnLog).toHaveBeenCalledWith('Created Git Graph View');
@@ -210,7 +212,7 @@ describe('GitGraphView', () => {
 			// Assert
 			expect(vscode.window.createWebviewPanel).toHaveBeenCalledWith('git-graph', 'Git Graph', vscode.ViewColumn.One, {
 				enableScripts: true,
-				localResourceRoots: [vscode.Uri.file(path.join('/path/to/extension', 'media'))],
+				localResourceRoots: [vscode.Uri.file('/path/to/extension/media')],
 				retainContextWhenHidden: false
 			});
 			expect(spyOnLog).toHaveBeenCalledWith('Created Git Graph View');
@@ -321,6 +323,7 @@ describe('GitGraphView', () => {
 					{
 						command: 'loadRepos',
 						lastActiveRepo: null,
+						workspaceFolderPaths: { '/path/to/repo': [] },
 						loadViewTo: null,
 						repos: {
 							'/path/to/repo': mockRepoState()
@@ -346,6 +349,7 @@ describe('GitGraphView', () => {
 					{
 						command: 'loadRepos',
 						lastActiveRepo: null,
+						workspaceFolderPaths: { '/path/to/repo': [] },
 						loadViewTo: {
 							repo: '/path/to/repo'
 						},
@@ -740,6 +744,7 @@ describe('GitGraphView', () => {
 						branchName: 'develop',
 						remote: 'origin',
 						createNewCommit: true,
+						noVerify: false,
 						squash: false
 					}
 				});
@@ -747,7 +752,7 @@ describe('GitGraphView', () => {
 				// Assert
 				await waitForExpect(() => {
 					expect(spyOnCheckoutBranch).toHaveBeenCalledWith('/path/to/repo', 'develop', null);
-					expect(spyOnPullBranch).toHaveBeenCalledWith('/path/to/repo', 'develop', 'origin', true, false);
+					expect(spyOnPullBranch).toHaveBeenCalledWith('/path/to/repo', 'develop', 'origin', true, false, false);
 					expect(messages).toStrictEqual([
 						{
 							command: 'checkoutBranch',
@@ -755,6 +760,7 @@ describe('GitGraphView', () => {
 								branchName: 'develop',
 								remote: 'origin',
 								createNewCommit: true,
+								noVerify: false,
 								squash: false
 							},
 							errors: [checkoutBranchResolvedValue, pullBranchResolvedValue]
@@ -780,6 +786,7 @@ describe('GitGraphView', () => {
 						branchName: 'develop',
 						remote: 'origin',
 						createNewCommit: true,
+						noVerify: false,
 						squash: false
 					}
 				});
@@ -795,6 +802,7 @@ describe('GitGraphView', () => {
 								branchName: 'develop',
 								remote: 'origin',
 								createNewCommit: true,
+								noVerify: false,
 								squash: false
 							},
 							errors: [checkoutBranchResolvedValue]
@@ -1358,7 +1366,7 @@ describe('GitGraphView', () => {
 
 				// Assert
 				await waitForExpect(() => {
-					expect(spyOnPushBranch).toHaveBeenCalledWith('/path/to/repo', 'sourceBranch', 'origin', true, GitPushBranchMode.Normal);
+					expect(spyOnPushBranch).toHaveBeenCalledWith('/path/to/repo', 'sourceBranch', 'origin', true, GitPushBranchMode.Normal, false);
 					expect(spyOnCreatePullRequest).toHaveBeenCalledWith(pullRequestConfig, 'sourceOwner', 'sourceRepo', 'sourceBranch');
 
 					expect(messages).toStrictEqual([
@@ -1405,7 +1413,7 @@ describe('GitGraphView', () => {
 
 				// Assert
 				await waitForExpect(() => {
-					expect(spyOnPushBranch).toHaveBeenCalledWith('/path/to/repo', 'sourceBranch', 'origin', true, GitPushBranchMode.Normal);
+					expect(spyOnPushBranch).toHaveBeenCalledWith('/path/to/repo', 'sourceBranch', 'origin', true, GitPushBranchMode.Normal, false);
 					expect(spyOnCreatePullRequest).not.toHaveBeenCalled();
 
 					expect(messages).toStrictEqual([
@@ -2138,13 +2146,24 @@ describe('GitGraphView', () => {
 						heads: ['master'],
 						tags: [],
 						remotes: [{ name: 'origin/master', remote: 'origin' }],
+						isSyntheticParent: false,
+						isPathFilterMatch: true,
 						stash: null
 					}
 				],
 				head: '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b',
 				tags: ['tag1', 'tag2'],
 				moreCommitsAvailable: false,
+				pathFilterActive: false,
 				error: null
+			};
+			const historyOptions = {
+				authors: null,
+				simplifyByDecoration: false,
+				pathFilter: null,
+				hideBranches: [],
+				headBranch: null,
+				branchRefs: []
 			};
 
 			it('Should get commits (show tags)', async () => {
@@ -2166,12 +2185,13 @@ describe('GitGraphView', () => {
 					commitOrdering: CommitOrdering.Date,
 					remotes: ['origin', 'upstream'],
 					hideRemotes: ['upstream'],
+					...historyOptions,
 					stashes: []
 				});
 
 				// Assert
 				await waitForExpect(() => {
-					expect(spyOnGetCommits).toHaveBeenCalledWith('/path/to/repo', null, 300, true, false, false, false, CommitOrdering.Date, ['origin', 'upstream'], ['upstream'], []);
+					expect(spyOnGetCommits).toHaveBeenCalledWith('/path/to/repo', null, null, 300, true, false, false, false, CommitOrdering.Date, ['origin', 'upstream'], ['upstream'], [], false, null, [], null, []);
 					expect(messages).toStrictEqual([
 						{
 							command: 'loadCommits',
@@ -2181,6 +2201,7 @@ describe('GitGraphView', () => {
 							tags: getCommitsResolvedValue.tags,
 							moreCommitsAvailable: getCommitsResolvedValue.moreCommitsAvailable,
 							onlyFollowFirstParent: false,
+							pathFilterActive: false,
 							error: getCommitsResolvedValue.error
 						}
 					]);
@@ -2207,12 +2228,13 @@ describe('GitGraphView', () => {
 					commitOrdering: CommitOrdering.Date,
 					remotes: ['origin', 'upstream'],
 					hideRemotes: ['upstream'],
+					...historyOptions,
 					stashes: []
 				});
 
 				// Assert
 				await waitForExpect(() => {
-					expect(spyOnGetCommits).toHaveBeenCalledWith('/path/to/repo', null, 300, false, true, false, false, CommitOrdering.Date, ['origin', 'upstream'], ['upstream'], []);
+					expect(spyOnGetCommits).toHaveBeenCalledWith('/path/to/repo', null, null, 300, false, true, false, false, CommitOrdering.Date, ['origin', 'upstream'], ['upstream'], [], false, null, [], null, []);
 					expect(messages).toStrictEqual([
 						{
 							command: 'loadCommits',
@@ -2222,6 +2244,7 @@ describe('GitGraphView', () => {
 							tags: getCommitsResolvedValue.tags,
 							moreCommitsAvailable: getCommitsResolvedValue.moreCommitsAvailable,
 							onlyFollowFirstParent: false,
+							pathFilterActive: false,
 							error: getCommitsResolvedValue.error
 						}
 					]);
@@ -2248,12 +2271,13 @@ describe('GitGraphView', () => {
 					commitOrdering: CommitOrdering.Date,
 					remotes: ['origin', 'upstream'],
 					hideRemotes: ['upstream'],
+					...historyOptions,
 					stashes: []
 				});
 
 				// Assert
 				await waitForExpect(() => {
-					expect(spyOnGetCommits).toHaveBeenCalledWith('/path/to/repo', null, 300, false, false, true, false, CommitOrdering.Date, ['origin', 'upstream'], ['upstream'], []);
+					expect(spyOnGetCommits).toHaveBeenCalledWith('/path/to/repo', null, null, 300, false, false, true, false, CommitOrdering.Date, ['origin', 'upstream'], ['upstream'], [], false, null, [], null, []);
 					expect(messages).toStrictEqual([
 						{
 							command: 'loadCommits',
@@ -2263,6 +2287,7 @@ describe('GitGraphView', () => {
 							tags: getCommitsResolvedValue.tags,
 							moreCommitsAvailable: getCommitsResolvedValue.moreCommitsAvailable,
 							onlyFollowFirstParent: false,
+							pathFilterActive: false,
 							error: getCommitsResolvedValue.error
 						}
 					]);
@@ -2289,12 +2314,13 @@ describe('GitGraphView', () => {
 					commitOrdering: CommitOrdering.Date,
 					remotes: ['origin', 'upstream'],
 					hideRemotes: ['upstream'],
+					...historyOptions,
 					stashes: []
 				});
 
 				// Assert
 				await waitForExpect(() => {
-					expect(spyOnGetCommits).toHaveBeenCalledWith('/path/to/repo', null, 300, false, false, false, true, CommitOrdering.Date, ['origin', 'upstream'], ['upstream'], []);
+					expect(spyOnGetCommits).toHaveBeenCalledWith('/path/to/repo', null, null, 300, false, false, false, true, CommitOrdering.Date, ['origin', 'upstream'], ['upstream'], [], false, null, [], null, []);
 					expect(messages).toStrictEqual([
 						{
 							command: 'loadCommits',
@@ -2304,6 +2330,7 @@ describe('GitGraphView', () => {
 							tags: getCommitsResolvedValue.tags,
 							moreCommitsAvailable: getCommitsResolvedValue.moreCommitsAvailable,
 							onlyFollowFirstParent: true,
+							pathFilterActive: false,
 							error: getCommitsResolvedValue.error
 						}
 					]);
@@ -2337,6 +2364,7 @@ describe('GitGraphView', () => {
 					refreshId: 0,
 					showRemoteBranches: true,
 					showStashes: false,
+					simplifyByDecoration: false,
 					hideRemotes: ['upstream']
 				});
 
@@ -2386,6 +2414,7 @@ describe('GitGraphView', () => {
 					refreshId: 1,
 					showRemoteBranches: true,
 					showStashes: false,
+					simplifyByDecoration: false,
 					hideRemotes: ['upstream']
 				});
 
@@ -2436,6 +2465,7 @@ describe('GitGraphView', () => {
 					refreshId: 2,
 					showRemoteBranches: true,
 					showStashes: false,
+					simplifyByDecoration: false,
 					hideRemotes: ['upstream']
 				});
 
@@ -2486,6 +2516,7 @@ describe('GitGraphView', () => {
 					refreshId: 3,
 					showRemoteBranches: true,
 					showStashes: false,
+					simplifyByDecoration: false,
 					hideRemotes: ['upstream']
 				});
 
@@ -2560,6 +2591,7 @@ describe('GitGraphView', () => {
 						{
 							command: 'loadRepos',
 							repos: { '/path/to/repo': mockRepoState() },
+							workspaceFolderPaths: { '/path/to/repo': [] },
 							lastActiveRepo: null,
 							loadViewTo: null
 						}
@@ -2603,6 +2635,7 @@ describe('GitGraphView', () => {
 						{
 							command: 'loadRepos',
 							repos: { '/path/to/repo': mockRepoState() },
+							workspaceFolderPaths: { '/path/to/repo': [] },
 							lastActiveRepo: null,
 							loadViewTo: null
 						}
@@ -2627,12 +2660,13 @@ describe('GitGraphView', () => {
 					createNewCommit: true,
 					allowUnrelatedHistories: false,
 					squash: false,
+					noVerify: false,
 					noCommit: false
 				});
 
 				// Assert
 				await waitForExpect(() => {
-					expect(spyOnMerge).toHaveBeenCalledWith('/path/to/repo', 'master', MergeActionOn.Branch, true, false, false, false);
+					expect(spyOnMerge).toHaveBeenCalledWith('/path/to/repo', 'master', MergeActionOn.Branch, true, false, false, false, false);
 					expect(messages).toStrictEqual([
 						{
 							command: 'merge',
@@ -2658,12 +2692,13 @@ describe('GitGraphView', () => {
 					createNewCommit: false,
 					allowUnrelatedHistories: false,
 					squash: true,
+					noVerify: false,
 					noCommit: false
 				});
 
 				// Assert
 				await waitForExpect(() => {
-					expect(spyOnMerge).toHaveBeenCalledWith('/path/to/repo', 'master', MergeActionOn.Branch, false, false, true, false);
+					expect(spyOnMerge).toHaveBeenCalledWith('/path/to/repo', 'master', MergeActionOn.Branch, false, false, true, false, false);
 					expect(messages).toStrictEqual([
 						{
 							command: 'merge',
@@ -2689,12 +2724,13 @@ describe('GitGraphView', () => {
 					createNewCommit: false,
 					allowUnrelatedHistories: false,
 					squash: false,
+					noVerify: false,
 					noCommit: true
 				});
 
 				// Assert
 				await waitForExpect(() => {
-					expect(spyOnMerge).toHaveBeenCalledWith('/path/to/repo', 'master', MergeActionOn.Branch, false, false, false, true);
+					expect(spyOnMerge).toHaveBeenCalledWith('/path/to/repo', 'master', MergeActionOn.Branch, false, false, false, false, true);
 					expect(messages).toStrictEqual([
 						{
 							command: 'merge',
@@ -2910,12 +2946,13 @@ describe('GitGraphView', () => {
 					branchName: 'master',
 					remote: 'origin',
 					createNewCommit: true,
+					noVerify: false,
 					squash: false
 				});
 
 				// Assert
 				await waitForExpect(() => {
-					expect(spyOnPullBranch).toHaveBeenCalledWith('/path/to/repo', 'master', 'origin', true, false);
+					expect(spyOnPullBranch).toHaveBeenCalledWith('/path/to/repo', 'master', 'origin', true, false, false);
 					expect(messages).toStrictEqual([
 						{
 							command: 'pullBranch',
@@ -2941,12 +2978,13 @@ describe('GitGraphView', () => {
 					remotes: ['origin'],
 					setUpstream: true,
 					mode: GitPushBranchMode.Normal,
+					noVerify: false,
 					willUpdateBranchConfig: false
 				});
 
 				// Assert
 				await waitForExpect(() => {
-					expect(spyOnPushBranchToMultipleRemotes).toHaveBeenCalledWith('/path/to/repo', 'develop', ['origin'], true, GitPushBranchMode.Normal);
+					expect(spyOnPushBranchToMultipleRemotes).toHaveBeenCalledWith('/path/to/repo', 'develop', ['origin'], true, GitPushBranchMode.Normal, false);
 					expect(messages).toStrictEqual([
 						{
 							command: 'pushBranch',
@@ -3034,12 +3072,13 @@ describe('GitGraphView', () => {
 					obj: 'feature',
 					actionOn: RebaseActionOn.Branch,
 					ignoreDate: true,
+					signoff: false,
 					interactive: false
 				});
 
 				// Assert
 				await waitForExpect(() => {
-					expect(spyOnRebase).toHaveBeenCalledWith('/path/to/repo', 'feature', RebaseActionOn.Branch, true, false);
+					expect(spyOnRebase).toHaveBeenCalledWith('/path/to/repo', 'feature', RebaseActionOn.Branch, true, false, false);
 					expect(messages).toStrictEqual([
 						{
 							command: 'rebase',

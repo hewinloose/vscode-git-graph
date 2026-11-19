@@ -121,8 +121,13 @@ class Dropdown {
 	 */
 	public setOptions(options: ReadonlyArray<DropdownOption>, optionsSelected: string[] | null) {
 		const menuScroll = this.menuElem.scrollTop;
-		const focusedOption = document.activeElement instanceof HTMLElement ? document.activeElement.closest<HTMLElement>('.dropdownOptionAction')?.closest<HTMLElement>('.dropdownOption') ?? null : null;
-		const focusedValue = focusedOption !== null && typeof focusedOption.dataset.id !== 'undefined' ? this.options[parseInt(focusedOption.dataset.id!)].value : null;
+		const activeElement = document.activeElement;
+		const focusedOption = activeElement instanceof HTMLElement
+			? activeElement.closest('.dropdownOptionAction')?.closest<HTMLElement>('.dropdownOption')
+			: undefined;
+		const focusedValue = focusedOption?.parentElement === this.optionsElem
+			? this.options[Number(focusedOption.dataset.id)]?.value
+			: undefined;
 		this.options = options;
 		this.optionsSelected = [];
 		let selectedOption = -1, isSelected;
@@ -143,10 +148,10 @@ class Dropdown {
 		if (this.dropdownVisible && options.length <= 1) this.close();
 		this.render();
 		if (this.dropdownVisible) this.menuElem.scroll(0, menuScroll);
-		if (focusedValue !== null) {
+		if (focusedValue !== undefined && this.dropdownVisible) {
 			const focusedIndex = this.options.findIndex((option) => option.value === focusedValue);
 			const actionButton = focusedIndex > -1 ? this.optionsElem.querySelector<HTMLButtonElement>('.dropdownOption[data-id="' + focusedIndex + '"] .dropdownOptionAction') : null;
-			if (actionButton !== null) actionButton.focus();
+			actionButton?.focus({ preventScroll: true });
 		}
 		this.clearDoubleClickTimeout();
 	}
