@@ -23,6 +23,16 @@ This codebase does not use a runtime schema-validation library in the Webview. N
 
 The code uses domain enums and discriminated unions from `src/types.ts`, generic helpers in `web/utils.ts`, and unions for DOM tree nodes in `web/global.d.ts`. Keep request/response additions consistent across the shared type definition and both message-handling sides.
 
+### Single-commit file diffs
+
+1. **Scope** — Opening a modified file from a single commit's details.
+2. **Signatures** — `RequestViewDiff.firstParentHash?: string` and the optional final `firstParentHash` argument to `viewDiff`.
+3. **Contract** — Keep `fromHash` and `toHash` equal to the selected commit and supply the full `commitDetails.parents[0]` as `firstParentHash`. Use seven characters for the title only. If Gitective is available and the built-in Git API resolves both file URIs to the same requested repository, use `toGitUri` with the full parent and current IDs. Gitective's blame parser does not accept `git-graph:` or a `^` revision expression in `git:` URIs.
+4. **Fallbacks** — If the integration is unavailable or the built-in diff command rejects, preserve the `git-graph:` provider and `${toHash}^` left revision. An absent parent uses the existing title. Uncommitted, added, deleted and explicit comparison requests use their existing rules. Do not delegate to Gitective's own diff or enable its revision navigation.
+5. **Cases** — For `package.json` in `23997f1` with first parent `f340847`, use `package.json (f340847) ↔ package.json (23997f1)`. For an explicit comparison, omit `firstParentHash` and pass the two selected revisions.
+6. **Regression tests** — Assert the title and fallback revisions in `tests/gitGraphView.test.ts`, and the absolute paths, full hashes and fallback behavior of the `vscode.diff` command in `tests/utils.test.ts`.
+7. **Parent source** — The commit details contain the first parent used for the diff. The displayed graph can contain rewritten parent links.
+
 ## Forbidden Patterns
 
 - Do not add implicit `any`; strict compiler options are enabled.

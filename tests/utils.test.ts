@@ -945,7 +945,7 @@ describe('openExtensionSettings', () => {
 		const result = await openExtensionSettings();
 
 		// Assert
-		expect(vscode.commands.executeCommand).toHaveBeenCalledWith('workbench.action.openSettings', '@ext:mhutchie.git-graph');
+		expect(vscode.commands.executeCommand).toHaveBeenCalledWith('workbench.action.openSettings', '@ext:hewinloose.git-graph-plus');
 		expect(result).toBe(null);
 	});
 
@@ -1188,6 +1188,40 @@ describe('viewDiff', () => {
 			viewColumn: vscode.ViewColumn.Active
 		});
 		expect(result).toBe(null);
+	});
+
+	it.each([false, true])('Should use blame-compatible Git URIs and preserve the original diff on failure (native diff fails: %s)', async (nativeDiffFails) => {
+		const repo = path.resolve('test-repo');
+		const filePath = 'subfolder/modified.txt';
+		const parent = 'f34084710f04614239d0ec7749b666f2293486f6';
+		const commit = '23997f197f1a8ed306ce671fe68b1491554fae40';
+		const getRepository = jest.fn(() => ({ rootUri: vscode.Uri.file(repo) }));
+		const toGitUri = jest.fn((uri: vscode.Uri, ref: string) => uri.with({ scheme: 'git', query: JSON.stringify({ path: uri.fsPath, ref }) }));
+		vscode.extensions.getExtension.mockImplementationOnce(() => ({})).mockImplementationOnce(() => ({
+			isActive: true,
+			exports: { enabled: true, getAPI: () => ({ getRepository, toGitUri }) }
+		}));
+		if (nativeDiffFails) vscode.commands.executeCommand.mockRejectedValueOnce(new Error('Git provider unavailable'));
+		vscode.commands.executeCommand.mockResolvedValueOnce(null);
+
+		expect(await viewDiff(repo, commit, commit, filePath, filePath, GitFileStatus.Modified, parent)).toBe(null);
+
+		const [command, leftUri, rightUri, title] = vscode.commands.executeCommand.mock.calls[0];
+		expect(command).toBe('vscode.diff');
+		expect(leftUri.scheme).toBe('git');
+		expect(rightUri.scheme).toBe('git');
+		expect(JSON.parse(leftUri.query)).toEqual({ path: path.join(repo, filePath), ref: parent });
+		expect(JSON.parse(rightUri.query)).toEqual({ path: path.join(repo, filePath), ref: commit });
+		expect(title).toBe('modified.txt (f340847) ↔ modified.txt (23997f1)');
+		if (nativeDiffFails) {
+			const [fallbackCommand, fallbackLeftUri, fallbackRightUri, fallbackTitle] = vscode.commands.executeCommand.mock.calls[1];
+			expect(fallbackCommand).toBe('vscode.diff');
+			expect(fallbackLeftUri.scheme).toBe('git-graph');
+			expect(fallbackRightUri.scheme).toBe('git-graph');
+			expect(fallbackTitle).toBe(title);
+		} else {
+			expect(vscode.commands.executeCommand).toHaveBeenCalledTimes(1);
+		}
 	});
 
 	it('Should load the vscode diff view (single commit, file deleted)', async () => {

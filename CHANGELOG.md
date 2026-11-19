@@ -1,5 +1,11 @@
 # Change Log
 
+## 1.31.9
+
+* Rename the extension to Git Graph Plus (`hewinloose.git-graph-plus`).
+* Add branch visibility controls.
+* Show the actual first-parent and selected commit IDs in modified-file diff titles, and support Gitective line annotations in those diffs.
+
 ## 1.31.8 - 2026-09-09
 
 * Add rebase todo editor UI with drag reorder. Thanks [@zekaizer](https://github.com/zekaizer).

@@ -1331,6 +1331,7 @@ export interface RequestViewDiff extends RepoRequest {
 	readonly command: 'viewDiff';
 	readonly fromHash: string;
 	readonly toHash: string;
+	readonly firstParentHash?: string;
 	readonly oldFilePath: string;
 	readonly newFilePath: string;
 	readonly type: GitFileStatus;

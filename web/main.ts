@@ -3812,6 +3812,7 @@ class GitGraphView {
 			if (expandedCommit === null) return;
 
 			let commit = this.commits[this.commitLookup[expandedCommit.commitHash]], fromHash: string, toHash: string, fileStatus = file.type;
+			let firstParentHash: string | undefined;
 			if (expandedCommit.compareWithHash !== null) {
 				// Commit Comparison
 				const commitOrder = this.getCommitOrder(expandedCommit.commitHash, expandedCommit.compareWithHash);
@@ -3831,6 +3832,7 @@ class GitGraphView {
 				// Single Commit
 				fromHash = expandedCommit.commitHash;
 				toHash = expandedCommit.commitHash;
+				firstParentHash = expandedCommit.commitDetails?.parents[0];
 			}
 
 			this.cdvUpdateFileState(file, fileElem, true, true);
@@ -3839,6 +3841,7 @@ class GitGraphView {
 				repo: this.currentRepo,
 				fromHash: fromHash,
 				toHash: toHash,
+				firstParentHash,
 				oldFilePath: file.oldFilePath,
 				newFilePath: file.newFilePath,
 				type: fileStatus

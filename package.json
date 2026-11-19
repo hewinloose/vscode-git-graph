@@ -1,13 +1,13 @@
 {
-	"name": "git-graph-2",
-	"displayName": "Git Graph 2",
-	"version": "1.31.8",
-	"publisher": "hansu",
+	"name": "git-graph-plus",
+	"displayName": "Git Graph Plus",
+	"version": "1.31.9",
+	"publisher": "hewinloose",
 	"author": {
 		"name": "Michael Hutchison",
 		"email": "mhutchie@16right.com"
 	},
-	"description": "Fork of mhutchie's Git Graph with further improvements.",
+	"description": "A fork of Git Graph with branch visibility controls and Gitective-compatible commit diffs.",
 	"keywords": [
 		"git",
 		"graph",
@@ -18,16 +18,16 @@
 	"categories": [
 		"Other"
 	],
-	"homepage": "https://github.com/hansu/vscode-git-graph",
+	"homepage": "https://github.com/hewinloose/vscode-git-graph",
 	"repository": {
 		"type": "git",
-		"url": "https://github.com/hansu/vscode-git-graph.git"
+		"url": "https://github.com/hewinloose/vscode-git-graph.git"
 	},
 	"bugs": {
-		"url": "https://github.com/hansu/vscode-git-graph/issues"
+		"url": "https://github.com/hewinloose/vscode-git-graph/issues"
 	},
 	"qna": "https://github.com/hansu/vscode-git-graph/wiki/Support-Resources",
-	"license": "SEE LICENSE IN 'LICENSE'",
+	"license": "SEE LICENSE IN LICENSE",
 	"icon": "resources/icon.png",
 	"engines": {
 		"vscode": "^1.50.0",

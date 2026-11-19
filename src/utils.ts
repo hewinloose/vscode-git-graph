@@ -343,7 +343,7 @@ export function createPullRequest(config: PullRequestConfig, sourceOwner: string
  * @returns A promise resolving to the ErrorInfo of the executed command.
  */
 export function openExtensionSettings(): Thenable<ErrorInfo> {
-	return vscode.commands.executeCommand('workbench.action.openSettings', '@ext:hansu.git-graph-2').then(
+	return vscode.commands.executeCommand('workbench.action.openSettings', '@ext:hewinloose.git-graph-plus').then(
 		() => null,
 		() => 'Visual Studio Code was unable to open the Git Graph Extension Settings.'
 	);
@@ -405,6 +405,36 @@ export async function openFile(repo: string, filePath: string, hash: string | nu
 	}
 }
 
+interface BuiltinGitExtension {
+	readonly enabled: boolean;
+	readonly getAPI: (version: 1) => {
+		readonly getRepository: (uri: vscode.Uri) => { readonly rootUri: vscode.Uri } | null;
+		readonly toGitUri: (uri: vscode.Uri, ref: string) => vscode.Uri;
+	};
+}
+
+async function getBlameCompatibleDiffUris(repo: string, firstParentHash: string, commitHash: string, oldFilePath: string, newFilePath: string): Promise<[vscode.Uri, vscode.Uri] | null> {
+	if (!vscode.extensions.getExtension('doguyilmaz.gitective')) return null;
+
+	try {
+		const extension = vscode.extensions.getExtension<BuiltinGitExtension>('vscode.git');
+		if (!extension) return null;
+		const git = extension.isActive ? extension.exports : await extension.activate();
+		if (!git.enabled) return null;
+
+		const api = git.getAPI(1);
+		const left = vscode.Uri.file(path.join(repo, oldFilePath));
+		const right = vscode.Uri.file(path.join(repo, newFilePath));
+		if (![left, right].every((uri) => {
+			const repository = api.getRepository(uri);
+			return repository !== null && path.relative(repo, repository.rootUri.fsPath) === '';
+		})) return null;
+		return [api.toGitUri(left, firstParentHash), api.toGitUri(right, commitHash)];
+	} catch (_) {
+		return null;
+	}
+}
+
 /**
  * Open the Visual Studio Code Diff View for a specific Git file change.
  * @param repo The repository the file is contained in.
@@ -413,9 +443,10 @@ export async function openFile(repo: string, filePath: string, hash: string | nu
  * @param oldFilePath The relative path of the left-side file within the repository.
  * @param newFilePath The relative path of the right-side file within the repository.
  * @param type The Git file status of the change.
+ * @param firstParentHash The resolved first parent used for the title and blame-compatible diffs.
  * @returns A promise resolving to the ErrorInfo of the executed command.
  */
-export function viewDiff(repo: string, fromHash: string, toHash: string, oldFilePath: string, newFilePath: string, type: GitFileStatus) {
+export async function viewDiff(repo: string, fromHash: string, toHash: string, oldFilePath: string, newFilePath: string, type: GitFileStatus, firstParentHash?: string) {
 	if (type !== GitFileStatus.Untracked) {
 		let abbrevFromHash = abbrevCommit(fromHash), abbrevToHash = toHash !== UNCOMMITTED ? abbrevCommit(toHash) : 'Present', pathComponents = newFilePath.split('/');
 		let desc = fromHash === toHash
@@ -423,13 +454,26 @@ export function viewDiff(repo: string, fromHash: string, toHash: string, oldFile
 				? 'Uncommitted'
 				: (type === GitFileStatus.Added ? 'Added in ' + abbrevToHash : type === GitFileStatus.Deleted ? 'Deleted in ' + abbrevToHash : abbrevFromHash + '^ ↔ ' + abbrevToHash)
 			: (type === GitFileStatus.Added ? 'Added between ' + abbrevFromHash + ' & ' + abbrevToHash : type === GitFileStatus.Deleted ? 'Deleted between ' + abbrevFromHash + ' & ' + abbrevToHash : abbrevFromHash + ' ↔ ' + abbrevToHash);
-		let title = pathComponents[pathComponents.length - 1] + ' (' + desc + ')';
+		const fileName = pathComponents[pathComponents.length - 1];
+		const showBothRevisions = firstParentHash !== undefined && fromHash === toHash && toHash !== UNCOMMITTED && type === GitFileStatus.Modified;
+		const title = showBothRevisions
+			? `${fileName} (${firstParentHash.slice(0, 7)}) ↔ ${fileName} (${toHash.slice(0, 7)})`
+			: `${fileName} (${desc})`;
 		if (fromHash === UNCOMMITTED) fromHash = 'HEAD';
 
-		return vscode.commands.executeCommand('vscode.diff', encodeDiffDocUri(repo, oldFilePath, fromHash === toHash ? fromHash + '^' : fromHash, type, DiffSide.Old), encodeDiffDocUri(repo, newFilePath, toHash, type, DiffSide.New), title, {
-			preview: true,
-			viewColumn: getConfig().openNewTabEditorGroup
-		}).then(
+		const options = { preview: true, viewColumn: getConfig().openNewTabEditorGroup };
+		if (showBothRevisions) {
+			const uris = await getBlameCompatibleDiffUris(repo, firstParentHash, toHash, oldFilePath, newFilePath);
+			if (uris !== null) {
+				try {
+					await vscode.commands.executeCommand('vscode.diff', ...uris, title, options);
+					return null;
+				} catch (_) {
+					// Keep the Git Graph diff available if the built-in provider cannot open it.
+				}
+			}
+		}
+		return vscode.commands.executeCommand('vscode.diff', encodeDiffDocUri(repo, oldFilePath, fromHash === toHash ? fromHash + '^' : fromHash, type, DiffSide.Old), encodeDiffDocUri(repo, newFilePath, toHash, type, DiffSide.New), title, options).then(
 			() => null,
 			() => 'Visual Studio Code was unable to load the diff editor for ' + newFilePath + '.'
 		);

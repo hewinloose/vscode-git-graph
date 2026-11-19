@@ -1,3 +1,7 @@
+.agents/
+.pi/
+.trellis/
+AGENTS.md
 .github/
 .vscode/
 coverage/

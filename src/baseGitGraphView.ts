@@ -629,7 +629,7 @@ export abstract class BaseGitGraphView extends Disposable {
 			case 'viewDiff':
 				this.sendMessage({
 					command: 'viewDiff',
-					error: await viewDiff(msg.repo, msg.fromHash, msg.toHash, msg.oldFilePath, msg.newFilePath, msg.type)
+					error: await viewDiff(msg.repo, msg.fromHash, msg.toHash, msg.oldFilePath, msg.newFilePath, msg.type, msg.firstParentHash)
 				});
 				break;
 			case 'viewDiffWithWorkingFile':

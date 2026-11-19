@@ -10,6 +10,7 @@ import * as path from 'path';
 import { ConfigurationChangeEvent } from 'vscode';
 import { AvatarEvent, AvatarManager } from '../src/avatarManager';
 import { DataSource } from '../src/dataSource';
+import { decodeDiffDocUri } from '../src/diffDocProvider';
 import { ExtensionState } from '../src/extensionState';
 import { GitGraphView, standardiseCspSource } from '../src/gitGraphView';
 import { Logger } from '../src/logger';
@@ -3430,7 +3431,7 @@ describe('GitGraphView', () => {
 
 				// Assert
 				await waitForExpect(() => {
-					expect(spyOnViewDiff).toHaveBeenCalledWith('/path/to/repo', '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b', 'a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2', 'old-file.txt', 'new-file.txt', GitFileStatus.Renamed);
+					expect(spyOnViewDiff).toHaveBeenCalledWith('/path/to/repo', '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b', 'a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2', 'old-file.txt', 'new-file.txt', GitFileStatus.Renamed, undefined);
 					expect(messages).toStrictEqual([
 						{
 							command: 'viewDiff',
@@ -3438,6 +3439,31 @@ describe('GitGraphView', () => {
 						}
 					]);
 				});
+			});
+
+			it('Should label both sides of a modified file with the actual commit IDs', async () => {
+				const repo = '/path/to/repo';
+				const commitHash = '23997f197f1a8ed306ce671fe68b1491554fae40';
+				const filePath = 'package.json';
+				vscode.commands.executeCommand.mockResolvedValueOnce(null);
+
+				onDidReceiveMessage({
+					command: 'viewDiff',
+					repo,
+					fromHash: commitHash,
+					toHash: commitHash,
+					firstParentHash: 'f34084710f04614239d0ec7749b666f2293486f6',
+					oldFilePath: filePath,
+					newFilePath: filePath,
+					type: GitFileStatus.Modified
+				});
+
+				await waitForExpect(() => expect(messages).toStrictEqual([{ command: 'viewDiff', error: null }]));
+				const [command, leftUri, rightUri, title] = vscode.commands.executeCommand.mock.calls[0];
+				expect(command).toBe('vscode.diff');
+				expect(decodeDiffDocUri(leftUri)).toMatchObject({ repo, filePath, commit: commitHash + '^' });
+				expect(decodeDiffDocUri(rightUri)).toMatchObject({ repo, filePath, commit: commitHash });
+				expect(title).toBe('package.json (f340847) ↔ package.json (23997f1)');
 			});
 		});
 

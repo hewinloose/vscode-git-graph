@@ -94,6 +94,10 @@ export const EventEmitter = jest.fn(() => ({
 	event: jest.fn()
 }));
 
+export const extensions = {
+	getExtension: jest.fn()
+};
+
 export class Uri implements vscode.Uri {
 	public readonly scheme: string;
 	public readonly authority: string;
@@ -177,6 +181,7 @@ export const workspace = {
 		dispose: jest.fn()
 	})),
 	getConfiguration: jest.fn(() => mocks.workspaceConfiguration),
+	onDidChangeConfiguration: jest.fn((_: (event: vscode.ConfigurationChangeEvent) => void) => ({ dispose: jest.fn() })),
 	onDidChangeWorkspaceFolders: jest.fn((_: () => Promise<void>) => ({ dispose: jest.fn() })),
 	onDidCloseTextDocument: jest.fn((_: () => void) => ({ dispose: jest.fn() })),
 	workspaceFolders: <{ uri: Uri, index: number }[] | undefined>undefined

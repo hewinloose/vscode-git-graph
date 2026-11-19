@@ -1,6 +1,6 @@
-# Git Graph extension for Visual Studio Code
+# Git Graph Plus for Visual Studio Code
 
-Fork of mhutchie's Git Graph with further improvements.
+Git Graph Plus builds on [hansu's Git Graph fork](https://github.com/hansu/vscode-git-graph) and [Michael Hutchison's original Git Graph extension](https://github.com/mhutchie/vscode-git-graph). See [LICENSE](LICENSE) for the terms that apply to this fork.
 Main improvements:
 * Added rebase todo editor UI with drag reorder (available via right click --> "Rebase...")
 * Added path-based commit filtering. As dropdown and explorer context menu "Filter in Git Graph"
@@ -22,9 +22,8 @@ Main improvements:
 
 ## How to Install
 
-1. Download the latest release from https://github.com/hansu/vscode-git-graph/releases (download the .vsix file in the "Assets" section).
-
-2. Run the VS-Code command "Extensions: Install from VSIX..."
+1. Run `npm run package` in a local checkout with dependencies installed to build a `git-graph-plus-*.vsix` file.
+2. In VS Code, run **Extensions: Install from VSIX…** and select the generated file.
 
 ## Features
 
