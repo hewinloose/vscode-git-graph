@@ -27,6 +27,8 @@ export abstract class BaseGitGraphView extends Disposable {
 	protected currentRepo: string | null = null;
 	protected loadViewTo: LoadGitGraphViewTo = null;
 
+	private dialogOpen = false;
+	private refreshAfterDialog = false;
 	private loadRepoInfoRefreshId: number = 0;
 	private loadCommitsRefreshId: number = 0;
 	// The request ID of the most recent "Find" query of this view, used to discard the responses of queries that have
@@ -95,10 +97,10 @@ export abstract class BaseGitGraphView extends Disposable {
 				if (!this.isVisible || !this.isGraphViewLoaded) return;
 				this.respondLoadRepos(this.repoManager.getRepos(), null);
 			}),
-			// Refresh the webview when autoScroll configuration changes so it takes effect immediately
+			// These settings are applied when the webview document is created.
 			vscode.workspace.onDidChangeConfiguration((e) => {
-				if (e.affectsConfiguration('git-graph.commitDetailsView.autoScroll')) {
-					this.update();
+				if (e.affectsConfiguration('git-graph.language') || e.affectsConfiguration('git-graph.commitDetailsView.autoScroll')) {
+					this.updateWhenIdle();
 				}
 			}),
 			// Subscribe to events triggered when an avatar is available
@@ -133,7 +135,7 @@ export abstract class BaseGitGraphView extends Disposable {
 	protected onDidChangeVisibility(visible: boolean) {
 		if (visible !== this.isPanelVisible) {
 			if (visible) {
-				this.update();
+				this.updateWhenIdle();
 			} else {
 				this.cancelInFlightQueries();
 				this.currentRepo = null;
@@ -183,6 +185,12 @@ export abstract class BaseGitGraphView extends Disposable {
 	 * @param msg The message that was received.
 	 */
 	private async respondToMessage(msg: RequestMessage) {
+		if (msg.command === 'dialogState') {
+			this.dialogOpen = msg.open;
+			if (!msg.open && this.refreshAfterDialog) this.update();
+			return;
+		}
+
 		this.repoFileWatcher.mute();
 		let errorInfos: ErrorInfo[];
 
@@ -848,10 +856,21 @@ export abstract class BaseGitGraphView extends Disposable {
 		}
 	}
 
+	// Replacing the document destroys live form inputs and the editable rebase list.
+	private updateWhenIdle() {
+		if (this.dialogOpen) {
+			this.refreshAfterDialog = true;
+		} else {
+			this.update();
+		}
+	}
+
 	/**
 	 * Update the HTML document loaded in the Webview.
 	 */
 	protected update() {
+		this.dialogOpen = false;
+		this.refreshAfterDialog = false;
 		this.webview.html = this.getHtmlForWebview();
 	}
 
@@ -861,6 +880,9 @@ export abstract class BaseGitGraphView extends Disposable {
 	 */
 	protected getHtmlForWebview() {
 		const config = getConfig(), nonce = getNonce();
+		const language = config.language;
+		const text = (en: string, zh: string) => language === 'zh-CN' ? zh : en;
+		const loadError = text('Unable to load Git Graph', '无法加载 Git Graph');
 		const initialState: GitGraphViewInitialState = {
 			config: {
 				commitDetailsView: config.commitDetailsView,
@@ -915,8 +937,8 @@ export abstract class BaseGitGraphView extends Disposable {
 
 		if (this.dataSource.isGitExecutableUnknown()) {
 			body = `<body class="unableToLoad">
-			<h2>Unable to load Git Graph</h2>
-			<p class="unableToLoadMessage">${UNABLE_TO_FIND_GIT_MSG}</p>
+			<h2>${loadError}</h2>
+			<p class="unableToLoadMessage">${text(UNABLE_TO_FIND_GIT_MSG, '找不到 Git 可执行文件。请将 VS Code 的 “git.path” 设置为 Git 可执行文件的完整路径，或安装 Git 后重启 VS Code。')}</p>
 			</body>`;
 		} else if (numRepos > 0) {
 			const stickyClassAttr = initialState.config.stickyHeader ? ' class="sticky"' : '';
@@ -932,16 +954,16 @@ export abstract class BaseGitGraphView extends Disposable {
 			<div id="view" tabindex="-1">
 				<div id="controls"${stickyClassAttr}>
 					<div id="filterControls" style="display: flex; flex-wrap: wrap; justify-content: center">
-						<span id="repoControl" style="flex: 1; "><span class="unselectable">Repo: </span><div id="repoDropdown" class="dropdown"></div></span>
-						<span id="branchControl" style="flex: 2; max-width: ${50 - 6 * optElements}vw;"><span class="unselectable">Branches: </span><div id="branchDropdown" class="dropdown"></div></span>
-						<span id="pathFilterControl" ${pathFilterStyle} title="Filter by files, folders or patterns"><span class="unselectable">Paths: </span><div id="pathFilterDropdown" class="dropdown"></div></span>
-						<span id="authorControl" style="flex: 1; max-width: ${30 - 3 * optElements}vw;"><span class="unselectable">Authors: </span><div id="authorDropdown" class="dropdown"></div></span>
-						<label id="showRemoteBranchesControl" ${hideRemotes} title="Show Remote Branches"><input type="checkbox" id="showRemoteBranchesCheckbox" tabindex="-1"><span class="customCheckbox"></span>Remotes</label>
-						<label id="simplifyByDecorationControl" ${hideSimplify} title="Simplify By Decoration"><input type="checkbox" id="simplifyByDecorationCheckbox" tabindex="-1"><span class="customCheckbox"></span>Simplify</label>
-						<div id="currentBtn" title="Current"></div>
-						<div id="findBtn" title="Find"></div>
-						<div id="terminalBtn" title="Open a Terminal for this Repository"></div>
-						<div id="settingsBtn" title="Repository Settings"></div>
+						<span id="repoControl" style="flex: 1; "><span class="unselectable">${text('Repo: ', '仓库：')}</span><div id="repoDropdown" class="dropdown"></div></span>
+						<span id="branchControl" style="flex: 2; max-width: ${50 - 6 * optElements}vw;"><span class="unselectable">${text('Branches: ', '分支：')}</span><div id="branchDropdown" class="dropdown"></div></span>
+						<span id="pathFilterControl" ${pathFilterStyle} title="${text('Filter by files, folders or patterns', '按文件、文件夹或模式筛选')}"><span class="unselectable">${text('Paths: ', '路径：')}</span><div id="pathFilterDropdown" class="dropdown"></div></span>
+						<span id="authorControl" style="flex: 1; max-width: ${30 - 3 * optElements}vw;"><span class="unselectable">${text('Authors: ', '作者：')}</span><div id="authorDropdown" class="dropdown"></div></span>
+						<label id="showRemoteBranchesControl" ${hideRemotes} title="${text('Show Remote Branches', '显示远程分支')}"><input type="checkbox" id="showRemoteBranchesCheckbox" tabindex="-1"><span class="customCheckbox"></span>${text('Remotes', '远程')}</label>
+						<label id="simplifyByDecorationControl" ${hideSimplify} title="${text('Simplify By Decoration', '仅显示带引用的提交')}"><input type="checkbox" id="simplifyByDecorationCheckbox" tabindex="-1"><span class="customCheckbox"></span>${text('Simplify', '精简')}</label>
+						<div id="currentBtn" title="${text('Current', '定位到当前提交')}"></div>
+						<div id="findBtn" title="${text('Find', '查找')}"></div>
+						<div id="terminalBtn" title="${text('Open a Terminal for this Repository', '在此仓库打开终端')}"></div>
+						<div id="settingsBtn" title="${text('Repository Settings', '仓库设置')}"></div>
 						<div id="fetchBtn"></div>
 						<div id="refreshBtn"></div>
 						</div>
@@ -957,10 +979,10 @@ export abstract class BaseGitGraphView extends Disposable {
 			</body>`;
 		} else {
 			body = `<body class="unableToLoad">
-			<h2>Unable to load Git Graph</h2>
-			<p class="unableToLoadMessage">No Git repositories were found in the current workspace when it was last scanned by Git Graph.</p>
-			<p>If your repositories are in subfolders of the open workspace folder(s), make sure you have set the Git Graph Setting "git-graph.maxDepthOfRepoSearch" appropriately (read the <a href="https://github.com/hansu/vscode-git-graph/wiki/Extension-Settings#max-depth-of-repo-search" target="_blank">documentation</a> for more information).</p>
-			<p><div id="rescanForReposBtn" class="roundedBtn">Re-scan the current workspace for repositories</div></p>
+			<h2>${loadError}</h2>
+			<p class="unableToLoadMessage">${text('No Git repositories were found in the current workspace when it was last scanned by Git Graph.', '上次扫描时，Git Graph 未在当前工作区中找到 Git 仓库。')}</p>
+			<p>${text('If your repositories are in subfolders of the open workspace folder(s), make sure you have set the Git Graph Setting "git-graph.maxDepthOfRepoSearch" appropriately (read the ', '如果仓库位于工作区的子文件夹中，请检查 “git-graph.maxDepthOfRepoSearch” 设置，详见')}<a href="https://github.com/hansu/vscode-git-graph/wiki/Extension-Settings#max-depth-of-repo-search" target="_blank">${text('documentation', '文档')}</a>${text(' for more information).', '。')}</p>
+			<p><div id="rescanForReposBtn" class="roundedBtn">${text('Re-scan the current workspace for repositories', '重新扫描当前工作区中的仓库')}</div></p>
 			<script nonce="${nonce}">(function(){ var api = acquireVsCodeApi(); document.getElementById('rescanForReposBtn').addEventListener('click', function(){ api.postMessage({command: 'rescanForRepos'}); }); })();</script>
 			</body>`;
 		}
@@ -968,7 +990,7 @@ export abstract class BaseGitGraphView extends Disposable {
 		this.loadViewTo = null;
 
 		return `<!DOCTYPE html>
-		<html lang="en">
+		<html lang="${language}">
 			<head>
 				<meta charset="UTF-8">
 				<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${standardiseCspSource(this.webview.cspSource)} 'unsafe-inline'; script-src 'nonce-${nonce}'; img-src data:;">

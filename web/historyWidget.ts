@@ -20,11 +20,11 @@ class HistoryWidget {
 
 	constructor(private readonly actions: HistoryActions) {
 		this.panel.id = 'historyWidget';
-		this.panel.setAttribute('aria-label', 'File history');
+		this.panel.setAttribute('aria-label', localize('File history'));
 		const header = document.createElement('header');
-		this.compare = this.button('Compare versions', () => this.compareVersions());
+		this.compare = this.button(localize('Compare versions'), () => this.compareVersions());
 		const close = this.button('\u00d7', () => this.reset());
-		close.setAttribute('aria-label', 'Close');
+		close.setAttribute('aria-label', localize('Close'));
 		header.append(this.title, this.compare, close);
 		this.panel.append(header);
 		this.panel.addEventListener('keydown', e => e.stopPropagation());
@@ -32,7 +32,7 @@ class HistoryWidget {
 		document.body.append(this.panel);
 		this.status.setAttribute('role', 'status');
 		this.content.className = 'historyContent';
-		this.more = this.button('Load more', () => this.load());
+		this.more = this.button(localize('Load more'), () => this.load());
 		this.content.append(this.status, this.results, this.more);
 	}
 
@@ -54,7 +54,7 @@ class HistoryWidget {
 	}
 
 	public fileHistory(path: string, followFrom: string) {
-		this.title.textContent = 'File history: ' + path + ' @ ' + abbrevCommit(followFrom);
+		this.title.textContent = `${localize('File history:')} ` + path + ' @ ' + abbrevCommit(followFrom);
 		this.start(this.panel, { query: '', path, followFrom });
 		this.panel.showModal();
 	}
@@ -72,7 +72,7 @@ class HistoryWidget {
 
 	private load() {
 		if (!this.query) return;
-		this.status.textContent = 'Loading history...';
+		this.status.textContent = localize('Loading history...');
 		this.more.hidden = true;
 		sendMessage({ command: 'searchHistory', repo: this.actions.repo(), requestId: ++this.requestId, offset: this.count, ...this.query });
 	}
@@ -82,7 +82,7 @@ class HistoryWidget {
 		if (!this.query) return;
 		this.requestId++;
 		this.more.hidden = !msg.more && msg.error === null;
-		this.more.textContent = msg.error === null ? 'Load more' : 'Retry';
+		this.more.textContent = msg.error === null ? localize('Load more') : localize('Retry');
 		if (msg.error !== null) {
 			this.status.textContent = msg.error;
 			return;
@@ -99,7 +99,7 @@ class HistoryWidget {
 			link.className = 'historyLink';
 			link.title = entry.hash;
 			const meta = [abbrevCommit(entry.hash), entry.author, new Date(entry.date * 1000).toLocaleString()];
-			meta.push(entry.path ?? 'Deleted');
+			meta.push(entry.path ?? localize('Deleted'));
 			const detail = document.createElement('small');
 			detail.textContent = meta.join(' / ');
 			link.append(detail);
@@ -107,12 +107,12 @@ class HistoryWidget {
 			if (entry.path !== null) this.fileActions(row, entry, index, entry.path);
 			this.results.append(row);
 		}
-		this.status.textContent = this.count ? this.count + (msg.more ? '+' : '') + ' results' : 'No matching commits.';
+		this.status.textContent = this.count ? this.count + (msg.more ? '+' : '') + ` ${localize('results')}` : localize('No matching commits.');
 	}
 
 	private fileActions(row: HTMLElement, entry: GG.HistoryEntry, index: number, path: string) {
 		const select = document.createElement('input');
-		select.setAttribute('aria-label', 'Compare ' + abbrevCommit(entry.hash));
+		select.setAttribute('aria-label', `${localize('Compare')} ` + abbrevCommit(entry.hash));
 		select.type = 'checkbox';
 		select.disabled = this.selected.size === 2;
 		select.addEventListener('change', () => {
@@ -122,7 +122,7 @@ class HistoryWidget {
 			this.results.querySelectorAll('input').forEach(input => { input.disabled = !input.checked && this.selected.size === 2; });
 		});
 		row.prepend(select);
-		row.append(this.button('View', () => sendMessage({ command: 'viewFileAtRevision', repo: this.actions.repo(), hash: entry.hash, filePath: path })));
+		row.append(this.button(localize('View'), () => sendMessage({ command: 'viewFileAtRevision', repo: this.actions.repo(), hash: entry.hash, filePath: path })));
 	}
 
 	private compareVersions() {

@@ -38,6 +38,31 @@ describe('Config', () => {
 		});
 	});
 
+	describe('language', () => {
+		afterEach(() => {
+			vscode.env.language = 'en';
+		});
+
+		it('Should follow the VS Code display language by default', () => {
+			vscode.env.language = 'zh-cn';
+			expect(config.language).toBe('zh-CN');
+		});
+
+		it.each([
+			['auto', 'zh-CN', 'zh-CN'],
+			['auto', 'en', 'en'],
+			['auto', 'fr', 'en'],
+			['auto', 'zh-tw', 'en'],
+			['en', 'zh-cn', 'en'],
+			['zh-CN', 'en', 'zh-CN'],
+			['invalid', 'zh-cn', 'en']
+		])('Should resolve %s with VS Code in %s to %s', (setting, displayLanguage, expected) => {
+			vscode.env.language = displayLanguage;
+			vscode.mockExtensionSettingReturnValue('language', setting);
+			expect(config.language).toBe(expected);
+		});
+	});
+
 	describe('commitDetailsView', () => {
 		describe('autoCenter', () => {
 			it('Should return TRUE when the configuration value is TRUE', () => {

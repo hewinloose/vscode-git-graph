@@ -11,7 +11,7 @@ class PathSuggestions {
 	constructor(private readonly repo: () => string) {
 		this.list.id = 'pathSuggestions';
 		this.list.setAttribute('role', 'listbox');
-		this.list.setAttribute('aria-label', 'Repository paths');
+		this.list.setAttribute('aria-label', localize('Repository paths'));
 		this.status.className = 'pathSuggestionStatus';
 		this.status.setAttribute('role', 'status');
 	}
@@ -106,14 +106,14 @@ class PathSuggestions {
 			sendMessage({ command: 'loadPaths', repo: this.repo(), requestId: this.requestId });
 		}
 		if (this.state !== 'ready') {
-			this.status.textContent = this.state === 'loading' ? 'Loading paths...' : 'Could not load repository paths.';
+			this.status.textContent = this.state === 'loading' ? localize('Loading paths...') : localize('Could not load repository paths.');
 			return;
 		}
 		const matches = document.createDocumentFragment();
 		for (const path of this.paths) {
 			if (folder ? !path.startsWith(this.input.value) || path === this.input.value : !path.toLowerCase().includes(query)) continue;
 			if (matches.childElementCount === 50) {
-				this.status.textContent = 'First 50 matches';
+				this.status.textContent = localize('First 50 matches');
 				break;
 			}
 			const option = document.createElement('div');
@@ -129,6 +129,6 @@ class PathSuggestions {
 		this.list.replaceChildren(matches);
 		this.list.scrollTop = 0;
 		if (this.list.childElementCount) this.input.setAttribute('aria-expanded', 'true');
-		else this.status.textContent = 'No matching suggestions.';
+		else this.status.textContent = localize('No matching suggestions.');
 	}
 }

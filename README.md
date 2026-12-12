@@ -1,196 +1,148 @@
 # Git Graph Plus for Visual Studio Code
 
-Git Graph Plus builds on [hansu's Git Graph fork](https://github.com/hansu/vscode-git-graph) and [Michael Hutchison's original Git Graph extension](https://github.com/mhutchie/vscode-git-graph). See [LICENSE](LICENSE) for the terms that apply to this fork.
-Main improvements:
-* Added rebase todo editor UI with drag reorder (available via right click --> "Rebase...")
-* Added path-based commit filtering. As dropdown and explorer context menu "Filter in Git Graph"
-* Add support for viewing Git Graph in a panel. Change with setting `git-graph.viewLocation` (hansu#62)
-* Add multi-selection and several context menu actions (hansu#62)
-* Selection of single branch and/or author. Can be activated with `git-graph.repository.singleBranchSelect` and `git-graph.repository.singleAuthorSelect`
-* Added button to collapse commit summary (hansu#3)
-* Added checkbox 'Allow unrelated histories' when merge action
-* New setting `git-graph.toolbarButtonVisibility` to configure the visibility of some items of the toolbar. For example: `{"Remotes": true, "Simplify": true}
-* Added simplifyByDecoration checkbox (hansu#23)
-* Fix right clicks triggers native context menu on macOS (hansu#38)
-* Added button to jump to HEAD (hansu#14)
-* Added collapse/expand buttons to commit diff view (hansu#6)
-* Resize column width without header (hansu#4)
-* Added author filter (hansu#1)
-* Added sticky header option (mhutchie#132)
+English | [简体中文](README.zh-CN.md)
 
-![Additions](https://github.com/hansu/vscode-git-graph/raw/master/resources/demo.gif)
+Explore Git history in an editor tab or the VS Code panel. Filter the graph by branch, author or path, find a commit beyond the loaded rows, and compare a file before and after a rename.
 
-## How to Install
+Git Graph Plus builds on [hansu's fork](https://github.com/hansu/vscode-git-graph) of [Michael Hutchison's Git Graph](https://github.com/mhutchie/vscode-git-graph). See the [license](LICENSE).
 
-1. Run `npm run package` in a local checkout with dependencies installed to build a `git-graph-plus-*.vsix` file.
-2. In VS Code, run **Extensions: Install from VSIX…** and select the generated file.
+## What's new on December 13, 2026
 
-## Features
+- **Find across filtered history.** Search beyond the first page without manually loading older commits. The graph keeps the selected match, highlighted text and visible rows aligned as you navigate.
+- **Path suggestions.** Type part of a tracked file or folder name, select a suggestion, or paste a path from the current repository. You can also enter a pattern directly.
+- **File history across renames.** Browse older pages, open a revision, compare two versions using their paths at the time, or jump to a commit and continue loading its history.
+- **English and Simplified Chinese.** The graph follows VS Code by default. You can override the graph language independently. Native settings, menus and commands follow VS Code. Switching languages waits for the active graph dialog to close.
+- **Large repositories.** Git log records are processed as a stream. The graph renders a window of rows and can append pages when the query and repository state allow it. Superseded searches are cancelled, slow regular expressions time out, and failed refreshes can be retried. The avatar cache and request queue are initialized on demand.
 
-* Git Graph View:
-    * Display:
-        * Local & Remote Branches
-        * Local Refs: Heads, Tags & Remotes
-        * Uncommitted Changes
-    * Perform Git Actions (available by right clicking on a commit / branch / tag):
-        * Create, Checkout, Delete, Fetch, Merge, Pull, Push, Rebase, Rename & Reset Branches
-        * Add, Delete & Push Tags
-        * Checkout, Cherry Pick, Drop, Merge & Revert Commits
-        * Clean, Reset & Stash Uncommitted Changes
-        * Apply, Create Branch From, Drop & Pop Stashes
-        * View annotated tag details (name, email, date and message)
-        * Copy commit hashes, and branch, stash & tag names to the clipboard
-    * View commit details and file changes by clicking on a commit. On the Commit Details View you can:
-        * View the Visual Studio Code Diff of any file change by clicking on it.
-        * Open the current version of any file that was affected in the commit.
-        * Copy the path of any file that was affected in the commit to the clipboard.
-        * Click on any HTTP/HTTPS url in the commit body to open it in your default web browser.
-    * Compare any two commits by clicking on a commit, and then CTRL/CMD clicking on another commit. On the Commit Comparison View you can:
-        * View the Visual Studio Code Diff of any file change between the selected commits by clicking on it.
-        * Open the current version of any file that was affected between the selected commits.
-        * Copy the path of any file that was affected between the selected commits to the clipboard.
-    * Code Review - Keep track of which files you have reviewed in the Commit Details & Comparison Views.
-        * Code Review's can be performed on any commit, or between any two commits (not on Uncommitted Changes).
-        * When a Code Review is started, all files needing to be reviewed are bolded. When you view the diff / open a file, it will then be un-bolded.
-        * Code Reviews persist across Visual Studio Code sessions. They are automatically closed after 90 days of inactivity.
-    * View uncommitted changes, and compare the uncommitted changes with any commit.
-    * Hover over any commit vertex on the graph to see a tooltip indicating:
-        * Whether the commit is included in the HEAD.
-        * Which branches, tags and stashes include the commit. 
-    * Filter the branches shown in Git Graph using the 'Branches' dropdown menu. The options for filtering the branches are:
-        * Show All branches
-        * Select one or more branches to be viewed
-        * Select from a user predefined array of custom glob patterns (by setting `git-graph.customBranchGlobPatterns`)
-    * Fetch from Remote(s) _(available on the top control bar)_
-    * Find Widget allows you to quickly find one or more commits containing a specific phrase (in the commit message / date / author / hash, branch or tag names).
-    * Repository Settings Widget:
-        * Allows you to view, add, edit, delete, fetch & prune remotes of the repository.
-        * Configure "Issue Linking" - Converts issue numbers in commit messages into hyperlinks, that open the issue in your issue tracking system.
-        * Configure "Pull Request Creation" - Automates the opening and pre-filling of a Pull Request form, directly from a branches context menu.
-            * Support for the publicly hosted Bitbucket, GitHub and GitLab Pull Request providers is built-in.
-            * Custom Pull Request providers can be configured using the Extension Setting `git-graph.customPullRequestProviders` (e.g. for use with privately hosted Pull Request providers). Information on how to configure custom providers is available [here](https://github.com/hansu/vscode-git-graph/wiki/Configuring-a-custom-Pull-Request-Provider).
-        * Export your Git Graph Repository Configuration to a file that can be committed in the repository. It allows others working in the same repository to automatically use the same Git Graph configuration.
-    * Keyboard Shortcuts (available in the Git Graph View):
-        * `CTRL/CMD + F`: Open the Find Widget.
-        * `CTRL/CMD + H`: Scrolls the Git Graph View to be centered on the commit referenced by HEAD.
-        * `CTRL/CMD + R`: Refresh the Git Graph View.
-        * `CTRL/CMD + S`: Scrolls the Git Graph View to the first (or next) stash in the loaded commits.
-        * `CTRL/CMD + SHIFT + S`: Scrolls the Git Graph View to the last (or previous) stash in the loaded commits.
-        * When the Commit Details View is open on a commit:
-            * `Up` / `Down`: The Commit Details View will be opened on the commit directly above or below it on the Git Graph View.
-            * `CTRL/CMD + Up` / `CTRL/CMD + Down`: The Commit Details View will be opened on its child or parent commit on the same branch.
-                * If the Shift Key is also pressed (i.e. `CTRL/CMD + SHIFT + Up` / `CTRL/CMD + SHIFT + Down`), when branches or merges are encountered the alternative branch is followed.
-        * `Enter`: If a dialog is open, pressing enter submits the dialog, taking the primary (left) action.
-        * `Escape`: Closes the active dialog, context menu or the Commit Details View.
-    * Resize the width of each column, and show/hide the Date, Author & Commit columns.
-    * Common Emoji Shortcodes are automatically replaced with the corresponding emoji in commit messages (including all [gitmoji](https://gitmoji.carloscuesta.me/)). Custom Emoji Shortcode mappings can be defined in `git-graph.customEmojiShortcodeMappings`.
-* A broad range of configurable settings (e.g. graph style, branch colours, and more...). See the 'Extension Settings' section below for more information.
-* "Git Graph" launch button in the Status Bar
-* "Git Graph: View Git Graph" launch command in the Command Palette
+## Install and open
 
-## Extension Settings
+1. Install Git and VS Code. To build from source, use Node.js 18.18 or later with npm. From the repository root run:
 
-Detailed information of all Git Graph settings is available [here](https://github.com/hansu/vscode-git-graph/wiki/Extension-Settings), including: descriptions, screenshots, default values and types (not up to date).
+   ```sh
+   npm install
+   npm run package
+   ```
 
-A summary of the Git Graph extension settings are:
-* **Commit Details View**:
-    * **Auto Center**: Automatically center the Commit Details View when it is opened.
-    * **Auto Scroll**: Automatically scroll the view to show the commit when opening the Commit Details View.
-    * **File View**:
-        * **File Tree**:
-            * **Compact Folders**: Render the File Tree in the Commit Details View in a compacted form, such that folders with a single child folder are compressed into a single combined folder element.
-        * **Type**: Sets the default type of File View used in the Commit Details View.
-    * **Location**: Specifies where the Commit Details View is rendered in the Git Graph View.
+2. Run **Extensions: Install from VSIX…** in the Command Palette and select `git-graph-plus-*.vsix`. If you already have a VSIX, skip the build. Reload the window if prompted.
+3. Open a Git repository. Click **Git Graph** in the status bar or run **Git Graph: View Git Graph (git log)**. Use **Git Graph: Add Git Repository...** for a nested repository that was not discovered automatically.
 
-* **Initially Hide Summary**: Controls whether the commit summary is collapsed (hidden) or expanded when starting Git Graph.
-* **Context Menu Actions Visibility**: Customise which context menu actions are visible. For more information, see the documentation [here](https://github.com/hansu/vscode-git-graph/wiki/Extension-Settings#context-menu-actions-visibility).
-* **Custom Branch Glob Patterns**: An array of Custom Glob Patterns to be shown in the "Branches" dropdown. Example: `[{"name":"Feature Requests", "glob":"heads/feature/*"}]`
-* **Custom Emoji Shortcode Mappings**: An array of custom Emoji Shortcode mappings. Example: `[{"shortcode": ":sparkles:", "emoji":"✨"}]`
-* **Custom Pull Request Providers**: An array of custom Pull Request providers that can be used in the "Pull Request Creation" Integration. For information on how to configure this setting, see the documentation [here](https://github.com/hansu/vscode-git-graph/wiki/Configuring-a-custom-Pull-Request-Provider).
-* **Date**:
-    * **Format**: Specifies the date format to be used in the "Date" column on the Git Graph View.
-    * **Type**: Specifies the date type to be displayed in the "Date" column on the Git Graph View, either the author or commit date.
-* **Default Column Visibility**: An object specifying the default visibility of the Date, Author & Commit columns. Example: `{"Date": true, "Author": true, "Commit": true}`
-* **Dialog > \***: Set the default options on the following dialogs: Add Tag, Apply Stash, Cherry Pick, Create Branch, Delete Branch, Fetch into Local Branch, Fetch Remote, Merge, Pop Stash, Pull Branch, Rebase, Reset, and Stash Uncommitted Changes
-* **Enhanced Accessibility**: Visual file change A|M|D|R|U indicators in the Commit Details View for users with colour blindness. In the future, this setting will enable any additional accessibility related features of Git Graph that aren't enabled by default.
-* **File Encoding**: The character set encoding used when retrieving a specific version of repository files (e.g. in the Diff View). A list of all supported encodings can be found [here](https://github.com/ashtuchkin/iconv-lite/wiki/Supported-Encodings).
-* **Graph**:
-    * **Colours**: Specifies the colours used on the graph.
-    * **Style**: Specifies the style of the graph.
-    * **Uncommitted Changes**: Specifies how the Uncommitted Changes are displayed on the graph.
-* **Integrated Terminal Shell**: Specifies the path and filename of the Shell executable to be used by the Visual Studio Code Integrated Terminal, when it is opened by Git Graph.
-* **Keyboard Shortcut > \***: Configures the keybindings used for all keyboard shortcuts in the Git Graph View.
-* **Markdown**: Parse and render a frequently used subset of inline Markdown formatting rules in commit messages and tag details (bold, italics, bold & italics, and inline code blocks).
-* **Max Depth Of Repo Search**: Specifies the maximum depth of subfolders to search when discovering repositories in the workspace.
-* **Max Depth Of Repo Search**: Specifies the maximum depth of subfolders to search when discovering repositories in the workspace.
-* **Open New Tab Editor Group**: Specifies the Editor Group where Git Graph should open new tabs, when performing the following actions from the Git Graph View: Viewing the Visual Studio Code Diff View, Opening a File, Viewing a File at a Specific Revision.
-* **Open to the Repo of the Active Text Editor Document**: Open the Git Graph View to the repository containing the active Text Editor document.
-* **Reference Labels**:
-    * **Alignment**: Specifies how branch and tag reference labels are aligned for each commit.
-    * **Combine Local and Remote Branch Labels**: Combine local and remote branch labels if they refer to the same branch, and are on the same commit.
-* **Repository**:
-    * **Commits**:
-        * **Fetch Avatars**: Fetch avatars of commit authors and committers.
-        * **Initial Load**: Specifies the number of commits to initially load.
-        * **Load More**: Specifies the number of additional commits to load when the "Load More Commits" button is pressed, or more commits are automatically loaded.
-        * **Load More Automatically**: When the view has been scrolled to the bottom, automatically load more commits if they exist (instead of having to press the "Load More Commits" button).
-        * **Mute**:
-            * **Commits that are not ancestors of HEAD**: Display commits that aren't ancestors of the checked-out branch / commit with a muted text color.
-            * **Merge Commits**: Display merge commits with a muted text color.
-        * **Order**: Specifies the order of commits on the Git Graph View. See [git log](https://git-scm.com/docs/git-log#_commit_ordering) for more information on each order option.
-        * **Show Signature Status**: Show the commit's signature status to the right of the Committer in the Commit Details View (only for signed commits). Hovering over the signature icon displays a tooltip with the signature details.
-    * **Fetch and Prune**: Before fetching from remote(s) using the Fetch button on the Git Graph View Control Bar, remove any remote-tracking references that no longer exist on the remote(s).
-    * **Fetch And Prune Tags**: Before fetching from remote(s) using the Fetch button on the Git Graph View Control Bar, remove any local tags that no longer exist on the remote(s).
-    * **Include Commits Mentioned By Reflogs**: Include commits only mentioned by reflogs in the Git Graph View (only applies when showing all branches).
-    * **On Load**:
-        * **Scroll To Head**: Automatically scroll the Git Graph View to be centered on the commit referenced by HEAD.
-        * **Show Checked Out Branch**: Show the checked out branch when a repository is loaded in the Git Graph View.
-        * **Show Specific Branches**: Show specific branches when a repository is loaded in the Git Graph View.
-    * **Only Follow First Parent**: Only follow the first parent of commits when discovering the commits to load in the Git Graph View. See [--first-parent](https://git-scm.com/docs/git-log#Documentation/git-log.txt---first-parent) to find out more about this setting.
-    * **Show Commits Only Referenced By Tags**: Show Commits that are only referenced by tags in Git Graph.
-    * **Show Remote Branches**: Show Remote Branches in Git Graph by default.
-    * **Show Remote Heads**: Show Remote HEAD Symbolic References in Git Graph.
-    * **Show Stashes**: Show Stashes in Git Graph by default.
-    * **Show Tags**: Show Tags in Git Graph by default.
-    * **Show Uncommitted Changes**: Show uncommitted changes. If you work on large repositories, disabling this setting can reduce the load time of the Git Graph View.
-    * **Show Untracked Files**: Show untracked files when viewing the uncommitted changes. If you work on large repositories, disabling this setting can reduce the load time of the Git Graph View.
-    * **Sign**:
-        * **Commits**: Enables commit signing with GPG or X.509.
-        * **Tags**: Enables tag signing with GPG or X.509.
-    * **Use Mailmap**: Respect [.mailmap](https://git-scm.com/docs/git-check-mailmap#_mapping_authors) files when displaying author & committer names and email addresses.
-* **Repository Dropdown Order**: Specifies the order that repositories are sorted in the repository dropdown on the Git Graph View (only visible when more than one repository exists in the current Visual Studio Code Workspace).
-* **Retain Context When Hidden**: Specifies if the Git Graph view Visual Studio Code context is kept when the panel is no longer visible (e.g. moved to background tab). Enabling this setting will make Git Graph load significantly faster when switching back to the Git Graph tab, however has a higher memory overhead.
-* **Show Status Bar Item**: Show a Status Bar Item that opens the Git Graph View when clicked.
-* **Source Code Provider Integration Location**: Specifies where the "View Git Graph" action appears on the title of SCM Providers.
-* **Tab Icon Colour Theme**: Specifies the colour theme of the icon displayed on the Git Graph tab.
-* **ToolbarButtonVisibility** : Configure the visibility of toolbar items. Currently supported: `{"Remotes": true, "Simplify": true}`
+## Choose a language
 
-This extension consumes the following settings:
+Search Settings for `git-graph.language` or set it in `settings.json`:
 
-* `git.path`: Specifies the path and filename of a portable Git installation.
+| Value | Git Graph view |
+| --- | --- |
+| `auto` (default) | Follow the VS Code display language. Use English if the language is unsupported. |
+| `en` | Always use English. |
+| `zh-CN` | Always use Simplified Chinese. |
 
-## Extension Commands
+This setting affects the editor and panel views, not VS Code or other extensions. For matching native menus and graph text, select `auto` and set the VS Code display language. If you change the setting while editing a message or reordering a rebase, finish or cancel the dialog first. The view then applies the latest selection. Commit messages, branch names, paths and Git identifiers such as `stash@{0}` stay unchanged.
 
-This extension contributes the following commands:
+## Explore history
 
-* `git-graph.view`: Git Graph: View Git Graph
-* `git-graph.addGitRepository`: Git Graph: Add Git Repository... _(used to add sub-repos to Git Graph)_
-* `git-graph.clearAvatarCache`: Git Graph: Clear Avatar Cache
-* `git-graph.endAllWorkspaceCodeReviews`: Git Graph: End All Code Reviews in Workspace
-* `git-graph.endSpecificWorkspaceCodeReview`: Git Graph: End a specific Code Review in Workspace... _(used to end a specific Code Review without having to first open it in the Git Graph View)_
-* `git-graph.fetch`: Git Graph: Fetch from Remote(s) _(used to open the Git Graph View and immediately run "Fetch from Remote(s)")_
-* `git-graph.removeGitRepository`: Git Graph: Remove Git Repository... _(used to remove repositories from Git Graph)_
-* `git-graph.resumeWorkspaceCodeReview`: Git Graph: Resume a specific Code Review in Workspace... _(used to open the Git Graph View to a Code Review that is already in progress)_
-* `git-graph.version`: Git Graph: Get Version Information
+### Filter the graph
 
-## Release Notes
+- **Branches**: show all branches, select one or more, or use patterns from `git-graph.customBranchGlobPatterns`. Hide or show individual branches without deleting them. Set initial branches per repository in **Repository Settings**. Enable `git-graph.repository.singleBranchSelect` to select one branch by default.
+- **Authors**: select one or more authors to see their commits. Enable `git-graph.repository.singleAuthorSelect` to select one author by default. In either single-select list, hold `Ctrl` (`Cmd` on macOS) while clicking to select more.
+- **Paths**: enter one file, folder or pattern, for example `src/config.ts`, `src/` or `*.ts`. Paths are relative to the repository root. Absolute paths inside the repository are accepted. Do not use `..` segments or comma-separated lists.
 
-Detailed Release Notes are available [here](CHANGELOG.md).
+Start typing in **Paths** to see up to 50 suggestions derived from tracked files. Use `Up` / `Down` and `Enter` to choose one. Choosing a folder shows its contents. Select **Apply filter** to update the graph or **Clear filter** to remove the restriction. You can also right-click a file or folder in Explorer and choose **Filter in Git Graph**.
 
-## Acknowledgements
+### Find a commit or stash
 
-Thank you to all of the contributors that help with the development of Git Graph!
+1. With the graph focused, press `Ctrl+F` (`Cmd+F` on macOS). Try a phrase from the commit subject or body, a hash prefix, or `stash@{0}`. Stash messages and hashes are searchable too.
+2. Toggle **Match Case** or **Use Regular Expression** as needed. Literal search is case-insensitive by default. A literal hash matches from the start; a regular expression can match anywhere in a hash.
+3. Press `Enter` or `Down` for the next match and `Shift+Enter` or `Up` for the previous one. Toggle **Open details for the current match** to inspect each result as you go. Press `Esc` to close Find.
 
-Some of the icons used in Git Graph are from the following sources, please support them for their excellent work!
-- [GitHub Octicons](https://octicons.github.com/) ([License](https://github.com/primer/octicons/blob/master/LICENSE))
-- [Icons8](https://icons8.com/icon/pack/free-icons/ios11) ([License](https://icons8.com/license))
+Find follows the active branch, author, path, hidden-branch and first-parent filters. It does not search author names, dates, branch names, tags or filenames as text. For example, to find a change to the parser, set **Paths** to `src/` and search for `parser`. If the history has changed or a refresh fails, press `Enter` to retry. Simplify a regular expression if it times out.
+
+### Follow a file across renames
+
+1. Click a commit, then right-click a tracked file in the changes list and choose **View File History**. History starts at the selected revision, or at `HEAD` for uncommitted changes.
+2. Choose **Load more** for earlier revisions. Git Graph follows renames detected by Git and shows the path at each revision. Select **View** to open that version.
+3. Check two versions and choose **Compare versions** to open a VS Code diff. Deleted entries have no file to open or select. Click a commit message to jump to the graph. Loading more after the jump continues from that history.
+
+## Work with commits
+
+- **Inspect and compare**: click a commit for its details, then `Ctrl`/`Cmd`-click another to compare. Compare uncommitted changes with a commit, open a diff or the working file, copy a path, or follow a link in the message. Modified-file diff titles show the first-parent and selected commit IDs for Gitective line annotations.
+- **Select multiple commits**: use `Ctrl`/`Cmd`-click or `Shift`-click, then right-click to squash or drop selected commits. You can also edit a commit message or reset the last commit.
+- **Interactive rebase**: right-click a commit and choose **Rebase...**, or right-click a branch and choose **Rebase current Branch on Branch...**. Select **Interactive Rebase (Todo Editor)** to reorder commits by dragging and assign `pick`, `reword`, `edit`, `squash`, `fixup` or `drop` to each one. **Interactive Rebase (New Terminal)** runs Git in a terminal. Rewriting published commits changes their hashes and can disrupt collaborators.
+- **Branches and tags**: create, check out, rename, merge, rebase, reset, delete, fetch, pull or push branches. Create, inspect, delete or push tags. The merge dialog can allow unrelated histories.
+- **Commits and local changes**: check out, cherry-pick, drop, merge or revert commits. Clean untracked files, reset changes or create a stash. Apply, pop or drop a stash, or create a branch from it. Copy hashes and reference names from the context menu.
+- **Code review**: start a review on one commit or between two commits, excluding uncommitted changes. Unreviewed files appear in bold. Opening a file or its diff marks it reviewed. Reviews survive restarts and expire after 90 days of inactivity.
+- **Graph and details**: hover over a vertex to see which branches, tags and stashes include it and whether it is part of `HEAD`. Jump to `HEAD`, resize columns, hide Date, Author or Commit, collapse the summary, or expand and collapse folders in the file tree.
+
+![Git Graph feature demo](https://github.com/hansu/vscode-git-graph/raw/master/resources/demo.gif)
+
+## Keyboard shortcuts
+
+Use `Cmd` instead of `Ctrl` on macOS. These shortcuts apply inside the graph.
+
+| Shortcut | Action |
+| --- | --- |
+| `Ctrl+F` | Open Find. |
+| `Ctrl+H` | Center the commit referenced by `HEAD`. |
+| `Ctrl+R` | Refresh the graph. |
+| `Ctrl+S` / `Ctrl+Shift+S` | Go to the next / previous loaded stash. |
+| `Up` / `Down` | With details open, inspect the previous / next row. In Find, move between matches. |
+| `Ctrl+Up` / `Ctrl+Down` | Follow a child / parent on the same branch. Add `Shift` to follow an alternative branch at a fork or merge. |
+| `Enter` | Submit the active dialog or advance in Find. |
+| `Esc` | Close the active dialog, context menu, Find or commit details. |
+
+## Extension settings
+
+Search VS Code Settings for `@ext:hewinloose.git-graph-plus`. The following `settings.json` example opens the graph in the panel with all three optional toolbar controls visible:
+
+```json
+{
+  "git-graph.language": "auto",
+  "git-graph.viewLocation": "panel",
+  "git-graph.toolbarButtonVisibility": { "Remotes": true, "Simplify": true, "Paths": true },
+  "git-graph.customBranchGlobPatterns": [{ "name": "Features", "glob": "heads/feature/*" }]
+}
+```
+
+Use the `git-graph.` prefix for the keys below. See the [upstream settings guide](https://github.com/hansu/vscode-git-graph/wiki/Extension-Settings) for background and screenshots. The installed extension lists the current options and defaults.
+
+| Area | Settings and behavior |
+| --- | --- |
+| View | `viewLocation`: `editor` (default), `panel` or `both`. `retainContextWhenHidden` trades memory for faster tab switching. `stickyHeader` keeps column headings visible. |
+| Layout | `defaultColumnVisibility`, `referenceLabels.alignment`, `referenceLabels.combineLocalAndRemoteBranchLabels`, `tabIconColourTheme`, `showStatusBarItem`, `sourceCodeProviderIntegrationLocation` and `openNewTabEditorGroup` control placement and labels. |
+| Commit details | `commitDetailsView.autoCenter`, `commitDetailsView.autoScroll`, `commitDetailsView.location`, `commitDetailsView.fileView.type` and `commitDetailsView.fileView.fileTree.compactFolders` control scrolling, placement and file layout. |
+| Appearance | `graph.colours`, `graph.style`, `graph.uncommittedChanges`, `date.format` and `date.type` control the graph and dates. `enhancedAccessibility` adds letter indicators for file changes. |
+| Text | `markdown` enables inline formatting. `customEmojiShortcodeMappings` adds emoji mappings. `fileEncoding` controls historical file decoding. See [supported encodings](https://github.com/ashtuchkin/iconv-lite/wiki/Supported-Encodings). |
+| Actions | `contextMenuActionsVisibility`, `keyboardShortcut.*` and `dialog.*` configure menus, shortcuts and dialog defaults. `dialog.rebase.launchInteractiveRebase` preselects the **Todo Editor**, not the terminal. |
+| Repositories | `maxDepthOfRepoSearch`, `repositoryDropdownOrder` and `openToTheRepoOfTheActiveTextEditorDocument` control discovery, ordering and the initial repository. |
+| Loading | `repository.commits.initialLoad`, `repository.commits.loadMore` and `repository.commits.loadMoreAutomatically` control page sizes and automatic loading. `repository.commits.order` selects the [Git log order](https://git-scm.com/docs/git-log#_commit_ordering). |
+| Commit display | `repository.commits.mute.*`, `repository.commits.showSignatureStatus` and `repository.useMailmap` control muted commits, signatures and author identities. |
+| Avatars | `repository.commits.fetchAvatars` is off by default. Enabling it allows author and committer email addresses to be sent to GitHub, GitLab or Gravatar depending on the remote. |
+| History | `repository.onLoad.*`, `repository.onlyFollowFirstParent`, `repository.includeCommitsMentionedByReflogs`, `repository.showCommitsOnlyReferencedByTags` and `repository.simplifyByDecoration` control initial navigation and history selection. |
+| Visibility | `repository.showRemoteBranches`, `repository.showRemoteHeads`, `repository.showStashes`, `repository.showTags`, `repository.showUncommittedChanges` and `repository.showUntrackedFiles` control what appears. |
+| Fetch and signing | `repository.fetchAndPrune` removes stale remote-tracking refs. `repository.fetchAndPruneTags` also removes local tags missing from the remote. Use care with multiple remotes. `repository.sign.commits` and `repository.sign.tags` enable signing. |
+| Tools | `integratedTerminalShell` selects the shell. VS Code's separate `git.path` setting points to the Git executable. |
+
+In **Repository Settings**, manage remotes, fetch and prune, configure issue links, and set up pull request creation for Bitbucket, GitHub or GitLab. Use `git-graph.customPullRequestProviders` for [custom providers](https://github.com/hansu/vscode-git-graph/wiki/Configuring-a-custom-Pull-Request-Provider). Export repository configuration to a file to share it with your team.
+
+## Commands
+
+Search for **Git Graph** in the Command Palette. Some commands are available only in the relevant context menu or editor.
+
+| Command ID | Action |
+| --- | --- |
+| `git-graph.view` | Open the graph in the configured location. |
+| `git-graph.viewInEditor` | Open the graph in an editor. |
+| `git-graph.viewInPanel` | Open the graph in the panel. |
+| `git-graph.openWithPathFilter` | Filter by the selected Explorer path. |
+| `git-graph.openFile` | Open the working file from a Git Graph diff. |
+| `git-graph.addGitRepository` | Add a Git repository. |
+| `git-graph.removeGitRepository` | Remove a repository from Git Graph. |
+| `git-graph.fetch` | Open the graph and fetch from remotes. |
+| `git-graph.clearAvatarCache` | Clear the avatar cache. |
+| `git-graph.resumeWorkspaceCodeReview` | Resume a workspace code review. |
+| `git-graph.endSpecificWorkspaceCodeReview` | End a selected review. |
+| `git-graph.endAllWorkspaceCodeReviews` | End all reviews in the workspace. |
+| `git-graph.version` | Show version information. |
+
+## Release notes and acknowledgements
+
+See the [change log](CHANGELOG.md) for release notes. Thank you to all Git Graph contributors. Icons include [GitHub Octicons](https://octicons.github.com/) ([license](https://github.com/primer/octicons/blob/master/LICENSE)) and [Icons8](https://icons8.com/icon/pack/free-icons/ios11) ([license](https://icons8.com/license)).

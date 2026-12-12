@@ -87,6 +87,51 @@ describe('GitGraphView', () => {
 	});
 
 	describe('WebviewPanel Construction', () => {
+		it('switches the open graph between English and Chinese without changing repository data', () => {
+			spyOnGetRepos.mockReturnValue({ '/repo/Branches': mockRepoState() });
+			try {
+				GitGraphView.createOrShow('/path/to/extension', dataSource, extensionState, avatarManager, repoManager, logger, null);
+				const webview = GitGraphView.currentPanel!['panel'].webview;
+				const [onChange] = vscode.workspace.onDidChangeConfiguration.mock.calls.slice(-1)[0];
+				const event = { affectsConfiguration: (key: string) => key === 'git-graph.language' };
+				expect(webview.html).toContain('<html lang="en">');
+				vscode.mockExtensionSettingReturnValue('language', 'zh-CN');
+				onChange(event);
+				expect(webview.html).toContain('<html lang="zh-CN">');
+				expect(webview.html).toContain('分支：');
+				expect(webview.html).toContain('title="仓库设置"');
+				expect(webview.html).toContain('/repo/Branches');
+				vscode.mockExtensionSettingReturnValue('language', 'en');
+				onChange(event);
+				expect(webview.html).toContain('Branches: ');
+				expect(webview.html).not.toContain('仓库设置');
+			} finally {
+				spyOnGetRepos.mockReturnValue({ '/path/to/repo': mockRepoState() });
+			}
+		});
+
+		it('defers configuration and visibility reloads until a dialog closes', async () => {
+			GitGraphView.createOrShow('/path/to/extension', dataSource, extensionState, avatarManager, repoManager, logger, null);
+			const view = GitGraphView.currentPanel!;
+			const webview = view['panel'].webview;
+			const original = webview.html;
+			const [onChange] = vscode.workspace.onDidChangeConfiguration.mock.calls.slice(-1)[0];
+			const event = { affectsConfiguration: (key: string) => key === 'git-graph.language' };
+			await view['respondToMessage']({ command: 'dialogState', open: true });
+			view['onDidChangeVisibility'](false);
+			for (const language of ['zh-CN', 'en', 'zh-CN']) {
+				vscode.mockExtensionSettingReturnValue('language', language);
+				onChange(event);
+			}
+			view['onDidChangeVisibility'](true);
+			expect(webview.html).toBe(original);
+			await view['respondToMessage']({ command: 'dialogState', open: false });
+			expect(webview.html).toContain('<html lang="zh-CN">');
+			const refreshed = webview.html;
+			await view['respondToMessage']({ command: 'dialogState', open: false });
+			expect(webview.html).toBe(refreshed);
+		});
+
 		it('Should construct a new WebviewPanel', () => {
 			// Setup
 			vscode.window.activeTextEditor = {

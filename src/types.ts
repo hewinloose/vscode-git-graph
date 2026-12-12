@@ -1469,6 +1469,11 @@ export interface ResponseViewScm extends ResponseWithErrorInfo {
 	readonly command: 'viewScm';
 }
 
+export interface RequestDialogState extends BaseMessage {
+	readonly command: 'dialogState';
+	readonly open: boolean;
+}
+
 export type RequestMessage =
 	RequestAddRemote
 	| RequestAddTag
@@ -1491,6 +1496,7 @@ export type RequestMessage =
 	| RequestDeleteRemoteBranch
 	| RequestDeleteTag
 	| RequestDeleteUserDetails
+	| RequestDialogState
 	| RequestDropCommit
 	| RequestDropCommits
 	| RequestDropStash

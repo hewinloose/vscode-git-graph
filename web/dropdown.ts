@@ -69,14 +69,14 @@ class Dropdown {
 
 		this.filterInput = filter.appendChild(document.createElement('input'));
 		this.filterInput.className = 'dropdownFilterInput';
-		this.filterInput.placeholder = 'Filter ' + dropdownType + '...';
+		this.filterInput.placeholder = `${localize('Filter')} ` + dropdownType + '...';
 
 		this.optionsElem = this.menuElem.appendChild(document.createElement('div'));
 		this.optionsElem.className = 'dropdownOptions';
 
 		this.noResultsElem = this.menuElem.appendChild(document.createElement('div'));
 		this.noResultsElem.className = 'dropdownNoResults';
-		this.noResultsElem.innerHTML = 'No results found.';
+		this.noResultsElem.innerHTML = localize('No results found.');
 
 		this.currentValueElem = this.elem.appendChild(document.createElement('div'));
 		this.currentValueElem.className = 'dropdownCurrentValue';
@@ -116,8 +116,8 @@ class Dropdown {
 				elem.innerHTML = icon;
 				elem.addEventListener('click', action);
 			};
-			button('Apply filter', SVG_ICONS.check, () => submit(this.filterInput.value));
-			button('Clear filter', SVG_ICONS.close, () => submit(''));
+			button(localize('Apply filter'), SVG_ICONS.check, () => submit(this.filterInput.value));
+			button(localize('Clear filter'), SVG_ICONS.close, () => submit(''));
 			this.filterInput.addEventListener('input', () => this.filterInput.setCustomValidity(''));
 			this.menuElem.addEventListener('keydown', e => {
 				if (e.isComposing || e.keyCode === 229) return;

@@ -60,6 +60,14 @@ class Config {
 		this.config = vscode.workspace.getConfiguration('git-graph', repo ? vscode.Uri.file(repo) : undefined);
 	}
 
+	get language(): 'en' | 'zh-CN' {
+		const language = this.config.get<string>('language', 'auto');
+		if (language === 'auto') {
+			return vscode.env.language.toLowerCase() === 'zh-cn' ? 'zh-CN' : 'en';
+		}
+		return language === 'zh-CN' ? 'zh-CN' : 'en';
+	}
+
 	/**
 	 * Get the Commit Details View configuration from the Extension Settings.
 	 */

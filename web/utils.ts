@@ -49,7 +49,7 @@ const SVG_ICONS = {
 	collapse: '<svg style="transform: rotate(-90deg);" width="16" height="16" viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg"><path fill-rule="evenodd"  d="M14.207 1.707L13.5 1L7.49997 7L1.49997 1L0.792969 1.707L7.14597 8.061H7.85397L14.207 1.707ZM14.207 7.70688L13.5 6.99988L7.49997 12.9999L1.49997 6.99988L0.792969 7.70688L7.14597 14.0609H7.85397L14.207 7.70688Z"/></svg>'
 };
 
-const GIT_FILE_CHANGE_TYPES = { 'A': 'Added', 'M': 'Modified', 'D': 'Deleted', 'R': 'Renamed', 'U': 'Untracked' };
+const GIT_FILE_CHANGE_TYPES = { 'A': 'Added', 'M': 'Modified', 'D': 'Deleted', 'R': 'Renamed', 'U': 'Untracked' } as const;
 const GIT_SIGNATURE_STATUS_DESCRIPTIONS = {
 	'G': 'Valid Signature',
 	'U': 'Good Signature with Unknown Validity',
@@ -58,7 +58,7 @@ const GIT_SIGNATURE_STATUS_DESCRIPTIONS = {
 	'R': 'Good Signature made by a Revoked Key',
 	'E': 'Signature could not be checked',
 	'B': 'Bad Signature'
-};
+} as const;
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const REF_INVALID_REGEX = /^[-\/].*|[\\" ><~^:?*[]|\.\.|\/\/|\/\.|@{|[.\/]$|\.lock$|^@$/g;
 
@@ -258,6 +258,7 @@ function unescapeHtml(str: string) {
  * @returns A formatted comma separated string (e.g. "A, B & C").
  */
 function formatCommaSeparatedList(items: string[]) {
+	if (isChinese()) return items.join('、');
 	let str = '';
 	for (let i = 0; i < items.length; i++) {
 		str += (i > 0 ? (i < items.length - 1 ? ', ' : ' & ') : '') + items[i];
@@ -274,7 +275,8 @@ function formatShortDate(unixTimestamp: number) {
 	const date = new Date(unixTimestamp * 1000), format = initialState.config.dateFormat;
 	let dateStr = format.iso
 		? date.getFullYear() + '-' + pad2(date.getMonth() + 1) + '-' + pad2(date.getDate())
-		: date.getDate() + ' ' + MONTHS[date.getMonth()] + ' ' + date.getFullYear();
+		: isChinese() ? `${date.getFullYear()}年${date.getMonth() + 1}月${date.getDate()}日`
+			: date.getDate() + ' ' + MONTHS[date.getMonth()] + ' ' + date.getFullYear();
 	let hourMinsStr = pad2(date.getHours()) + ':' + pad2(date.getMinutes());
 	let formatted;
 
@@ -283,7 +285,8 @@ function formatShortDate(unixTimestamp: number) {
 	} else if (format.type === GG.DateFormatType.DateOnly) {
 		formatted = dateStr;
 	} else {
-		let diff = Math.round((new Date()).getTime() / 1000) - unixTimestamp, unit;
+		let diff = Math.round((new Date()).getTime() / 1000) - unixTimestamp;
+		let unit: RelativeTimeUnit;
 		if (diff < 60) {
 			unit = 'second';
 		} else if (diff < 3600) {
@@ -305,8 +308,7 @@ function formatShortDate(unixTimestamp: number) {
 			unit = 'year';
 			diff /= 31557600;
 		}
-		diff = Math.round(diff);
-		formatted = diff + ' ' + unit + (diff !== 1 ? 's' : '') + ' ago';
+		formatted = formatRelativeTime(Math.round(diff), unit);
 	}
 	return {
 		title: dateStr + ' ' + hourMinsStr + ':' + pad2(date.getSeconds()),

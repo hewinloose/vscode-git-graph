@@ -24,14 +24,14 @@ class FindWidget {
 	constructor(private readonly view: GitGraphView) {
 		this.widgetElem.className = 'findWidget';
 		this.widgetElem.innerHTML = '<div class="findBar" role="search">' +
-			'<input id="findInput" type="text" placeholder="Commit message, hash or stash@{0}" aria-label="Commit message, hash or stash name" spellcheck="false" disabled/>' +
-			'<button id="findCaseSensitive" title="Match Case" aria-label="Match Case">Aa</button>' +
-			'<button id="findRegex" title="Use Regular Expression" aria-label="Use Regular Expression">.*</button>' +
+			`<input id="findInput" type="text" placeholder="${localize('Commit message, hash or stash@{0}')}" aria-label="${localize('Commit message, hash or stash name')}" spellcheck="false" disabled/>` +
+			`<button id="findCaseSensitive" title="${localize('Match Case')}" aria-label="${localize('Match Case')}">Aa</button>` +
+			`<button id="findRegex" title="${localize('Use Regular Expression')}" aria-label="${localize('Use Regular Expression')}">.*</button>` +
 			'<span id="findPosition" role="status"></span>' +
-			'<button id="findPrev" title="Previous match (Shift+Enter)" aria-label="Previous match" disabled>' + SVG_ICONS.arrowUp + '</button>' +
-			'<button id="findNext" title="Next match (Enter)" aria-label="Next match" disabled>' + SVG_ICONS.arrowDown + '</button>' +
-			'<button id="findOpenCdv" title="Open details for the current match" aria-label="Open details for the current match">' + SVG_ICONS.cdv + '</button>' +
-			'<button id="findClose" title="Close (Escape)" aria-label="Close">' + SVG_ICONS.close + '</button></div>';
+			`<button id="findPrev" title="${localize('Previous match (Shift+Enter)')}" aria-label="${localize('Previous match')}" disabled>` + SVG_ICONS.arrowUp + '</button>' +
+			`<button id="findNext" title="${localize('Next match (Enter)')}" aria-label="${localize('Next match')}" disabled>` + SVG_ICONS.arrowDown + '</button>' +
+			`<button id="findOpenCdv" title="${localize('Open details for the current match')}" aria-label="${localize('Open details for the current match')}">` + SVG_ICONS.cdv + '</button>' +
+			`<button id="findClose" title="${localize('Close (Escape)')}" aria-label="${localize('Close')}">` + SVG_ICONS.close + '</button></div>';
 		document.body.appendChild(this.widgetElem);
 		this.inputElem = this.widgetElem.querySelector('input')!;
 		this.status = this.widgetElem.querySelector('#findPosition')!;
@@ -88,8 +88,8 @@ class FindWidget {
 		const pattern = this.pattern;
 		this.reset();
 		this.pattern = pattern;
-		this.status.textContent = 'Retry (Enter)';
-		this.status.title = 'Could not load the graph. Search again.';
+		this.status.textContent = localize('Retry (Enter)');
+		this.status.title = localize('Could not load the graph. Search again.');
 	}
 
 	private reset() {
@@ -121,7 +121,7 @@ class FindWidget {
 			this.pattern = new RegExp(source, workspaceState.findIsCaseSensitive ? 'gu' : 'giu');
 		} catch (error) {
 			this.inputElem.setAttribute('aria-invalid', 'true');
-			this.status.textContent = 'Invalid regex';
+			this.status.textContent = localize('Invalid regex');
 			this.status.title = String(error);
 			return;
 		}
@@ -139,7 +139,7 @@ class FindWidget {
 		const graph = this.view.getCommitRequest();
 		this.searchingRepo = graph.repo;
 		this.backwards = backwards;
-		this.status.textContent = 'Searching...';
+		this.status.textContent = localize('Searching...');
 		this.status.title = '';
 		sendMessage({
 			command: 'findCommits', repo: graph.repo, graph, requestId: ++this.requestId,
@@ -151,14 +151,14 @@ class FindWidget {
 		if (msg.repo !== this.searchingRepo || msg.requestId !== this.requestId) return;
 		this.searchingRepo = null;
 		if (msg.error !== null) {
-			this.status.textContent = msg.error.includes('Regular expression timed out') ? 'Regex timed out' : 'Retry (Enter)';
+			this.status.textContent = msg.error.includes('Regular expression timed out') ? localize('Regex timed out') : localize('Retry (Enter)');
 			this.status.title = msg.error;
 			return;
 		}
 		this.matches = msg.matches;
 		this.matchedHashes = new Map(msg.matches.map(match => [match.hash, match]));
 		if (!this.matches.length) {
-			this.status.textContent = 'No Results';
+			this.status.textContent = localize('No Results');
 			return;
 		}
 		this.previous.disabled = this.next.disabled = false;
@@ -169,8 +169,8 @@ class FindWidget {
 		const pattern = this.pattern;
 		this.reset();
 		this.pattern = pattern;
-		this.status.textContent = 'Retry (Enter)';
-		this.status.title = 'History changed. Search again.';
+		this.status.textContent = localize('Retry (Enter)');
+		this.status.title = localize('History changed. Search again.');
 	}
 
 	private move(direction: number) {
@@ -181,7 +181,7 @@ class FindWidget {
 
 	private select(index: number) {
 		this.position = index;
-		this.status.textContent = (index + 1) + ' of ' + this.matches.length;
+		this.status.textContent = (index + 1) + ` ${localize('of')} ` + this.matches.length;
 		this.view.showFindMatch(this.matches[index]);
 		this.refresh();
 	}

@@ -105,7 +105,7 @@ class Dialog {
 	 * @param target The target that the dialog was triggered on.
 	 */
 	public showConfirmation(message: string, actionName: string, actioned: () => void, target: DialogTarget | null) {
-		this.show(DialogType.Form, message, actionName, 'Cancel', () => {
+		this.show(DialogType.Form, message, actionName, localize('Cancel'), () => {
 			this.close();
 			actioned();
 		}, null, target);
@@ -200,7 +200,7 @@ class Dialog {
 	 * @param secondaryActioned An optional callback to be invoked when the secondary action is selected by the user.
 	 * @param includeLineBreak Should a line break be added between the message and form inputs.
 	 */
-	public showForm(message: string, inputs: ReadonlyArray<DialogInput>, actionName: string, actioned: (values: DialogInputValue[]) => void, target: DialogTarget | null, secondaryActionName: string = 'Cancel', secondaryActioned: ((values: DialogInputValue[]) => void) | null = null, includeLineBreak: boolean = true) {
+	public showForm(message: string, inputs: ReadonlyArray<DialogInput>, actionName: string, actioned: (values: DialogInputValue[]) => void, target: DialogTarget | null, secondaryActionName: string = localize('Cancel'), secondaryActioned: ((values: DialogInputValue[]) => void) | null = null, includeLineBreak: boolean = true) {
 		const multiElement = inputs.length > 1;
 		const multiCheckbox = multiElement && inputs.every((input) => input.type === DialogInputType.Checkbox);
 		const infoColRequired = inputs.some((input) => input.type !== DialogInputType.Checkbox && input.type !== DialogInputType.Radio && input.info);
@@ -284,7 +284,7 @@ class Dialog {
 				const noInput = dialogInput.value === '', invalidInput = dialogInput.value.match(REF_INVALID_REGEX) !== null;
 				alterClass(this.elem, CLASS_DIALOG_NO_INPUT, noInput);
 				if (alterClass(this.elem, CLASS_DIALOG_INPUT_INVALID, !noInput && invalidInput)) {
-					dialogAction.title = invalidInput ? 'Unable to ' + actionName + ', one or more invalid characters entered.' : '';
+					dialogAction.title = invalidInput ? localize('Unable to {0}, one or more invalid characters entered.', actionName) : '';
 				}
 			});
 		}
@@ -300,7 +300,7 @@ class Dialog {
 	 * @param html The HTML to display in the dialog.
 	 */
 	public showMessage(html: string) {
-		this.show(DialogType.Message, html, null, 'Close', null, null, null);
+		this.show(DialogType.Message, html, null, localize('Close'), null, null, null);
 	}
 
 	/**
@@ -311,7 +311,7 @@ class Dialog {
 	 * @param actioned An optional callback to be invoked when the primary action is triggered.
 	 */
 	public showError(message: string, reason: GG.ErrorInfo, actionName: string | null, actioned: (() => void) | null) {
-		this.show(DialogType.Message, '<span class="dialogAlert">' + SVG_ICONS.alert + 'Error: ' + message + '</span>' + (reason !== null ? '<br><span class="messageContent errorContent">' + escapeHtml(reason).split('\n').join('<br>') + '</span>' : ''), actionName, 'Dismiss', () => {
+		this.show(DialogType.Message, '<span class="dialogAlert">' + SVG_ICONS.alert + `${localize('Error:')} ` + message + '</span>' + (reason !== null ? '<br><span class="messageContent errorContent">' + escapeHtml(reason).split('\n').join('<br>') + '</span>' : ''), actionName, localize('Dismiss'), () => {
 			this.close();
 			if (actioned !== null) actioned();
 		}, null, null);
@@ -322,7 +322,7 @@ class Dialog {
 	 * @param action A short name that identifies the action that is running.
 	 */
 	public showActionRunning(action: string) {
-		this.show(DialogType.ActionRunning, '<span class="actionRunning">' + SVG_ICONS.loading + action + ' ...</span>', null, 'Dismiss', null, null, null);
+		this.show(DialogType.ActionRunning, '<span class="actionRunning">' + SVG_ICONS.loading + action + ' ...</span>', null, localize('Dismiss'), null, null, null);
 	}
 
 	/**
@@ -351,6 +351,7 @@ class Dialog {
 		dialog.appendChild(dialogContent);
 		this.elem = dialog;
 		document.body.appendChild(dialog);
+		sendMessage({ command: 'dialogState', open: true });
 
 		let docHeight = document.body.clientHeight, dialogHeight = dialog.clientHeight + 2;
 		if (type !== DialogType.Form && dialogHeight > 0.8 * docHeight) {
@@ -377,6 +378,10 @@ class Dialog {
 		if (this.elem !== null) {
 			this.elem.remove();
 			this.elem = null;
+			// A submit handler can synchronously replace this dialog with another one.
+			queueMicrotask(() => {
+				if (!this.isOpen()) sendMessage({ command: 'dialogState', open: false });
+			});
 		}
 		alterClassOfCollection(<HTMLCollectionOf<HTMLElement>>document.getElementsByClassName(CLASS_DIALOG_ACTIVE), CLASS_DIALOG_ACTIVE, false);
 		this.target = null;
@@ -706,7 +711,7 @@ class CustomSelect {
 	 */
 	private renderCurrentValue() {
 		if (this.currentElem === null) return;
-		const value = formatCommaSeparatedList(this.data.options.filter((_, index) => this.selected[index]).map((option) => option.name)) || 'None';
+		const value = formatCommaSeparatedList(this.data.options.filter((_, index) => this.selected[index]).map((option) => option.name)) || localize('None');
 		this.currentElem.title = value;
 		this.currentElem.innerHTML = escapeHtml(value);
 	}

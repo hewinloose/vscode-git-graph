@@ -102,15 +102,15 @@ class GitGraphView {
 
 		this.graph = new Graph('commitGraph', viewElem, this.config.graph, this.config.mute);
 
-		this.repoDropdown = new Dropdown('repoDropdown', true, false, 'Repos', (values) => {
+		this.repoDropdown = new Dropdown('repoDropdown', true, false, localize('Repos'), (values) => {
 			this.loadRepo(values[0]);
 		});
 
-		this.branchDropdown = new Dropdown('branchDropdown', false, true, 'Branches', (values) => {
+		this.branchDropdown = new Dropdown('branchDropdown', false, true, localize('Branches'), (values) => {
 			this.currentBranches = values;
 			this.reloadFilteredCommits();
 		}, this.config.singleBranchSelect, null, (branch) => this.toggleBranchVisibility(branch));
-		this.authorDropdown = new Dropdown('authorDropdown', false, true, 'Authors', (values) => {
+		this.authorDropdown = new Dropdown('authorDropdown', false, true, localize('Authors'), (values) => {
 			this.currentAuthors = values;
 			this.reloadFilteredCommits();
 		}, this.config.singleAuthorSelect);
@@ -129,10 +129,10 @@ class GitGraphView {
 			this.refresh(true);
 		});
 
-		this.pathFilterDropdown = new Dropdown('pathFilterDropdown', false, false, 'Paths', (values) => {
+		this.pathFilterDropdown = new Dropdown('pathFilterDropdown', false, false, localize('Paths'), (values) => {
 			this.handlePathFilterChange(values[0]);
 		}, false, {
-			placeholder: 'File, folder or pattern...',
+			placeholder: localize('File, folder or pattern...'),
 			suggestions: this.pathSuggestions,
 			value: () => this.resolvePathFilter() ?? '',
 			submit: input => {
@@ -143,14 +143,14 @@ class GitGraphView {
 				if (/^(?:[a-z]:)?\//i.test(value)) {
 					const prefix = root + '/';
 					if (!(windows ? value.toLowerCase().startsWith(prefix.toLowerCase()) : value.startsWith(prefix))) {
-						return 'Choose a path inside the current repository.';
+						return localize('Choose a path inside the current repository.');
 					}
 					value = value.slice(prefix.length);
 				}
 				value = value.replace(/^(?:\.\/)+/, '');
 				if (value && value === this.resolvePathFilter()) return null;
-				if (value.includes(',') || value === PATH_FILTER_WS_ALL) return 'Enter only one path or pattern.';
-				if (value.split('/').includes('..')) return 'Use a repository-relative path without parent directory segments.';
+				if (value.includes(',') || value === PATH_FILTER_WS_ALL) return localize('Enter only one path or pattern.');
+				if (value.split('/').includes('..')) return localize('Use a repository-relative path without parent directory segments.');
 				if ((value || null) !== this.gitRepos[this.currentRepo].pathFilter) {
 					this.handlePathFilterChange(value);
 					this.restorePathFilterState(this.currentRepo);
@@ -223,7 +223,7 @@ class GitGraphView {
 				this.scrollToCommit(this.commitHead, true, true);
 			}
 		});
-		fetchBtn.title = 'Fetch' + (this.config.fetchAndPrune ? ' & Prune' : '') + ' from Remote(s)';
+		fetchBtn.title = this.config.fetchAndPrune ? localize('Fetch & Prune from Remote(s)') : localize('Fetch from Remote(s)');
 		fetchBtn.innerHTML = SVG_ICONS.download;
 		fetchBtn.addEventListener('click', () => this.fetchFromRemotesAction());
 		findBtn.innerHTML = SVG_ICONS.search;
@@ -236,7 +236,7 @@ class GitGraphView {
 				command: 'openTerminal',
 				repo: this.currentRepo,
 				name: this.gitRepos[this.currentRepo].name || getRepoName(this.currentRepo)
-			}, 'Opening Terminal');
+			}, localize('Opening Terminal'));
 		});
 	}
 
@@ -268,7 +268,7 @@ class GitGraphView {
 				this.loadViewTo = loadViewTo;
 			} else {
 				this.loadViewTo = null;
-				showErrorMessage('Unable to load the Git Graph View for the repository "' + loadViewTo.repo + '". It is not currently included in Git Graph.');
+				showErrorMessage(localize('Unable to load the Git Graph View for the repository "{0}". It is not currently included in Git Graph.', loadViewTo.repo));
 			}
 		} else {
 			this.loadViewTo = null;
@@ -362,7 +362,7 @@ class GitGraphView {
 		this.ensureRows(hash);
 		const row = findCommitElemWithId(getCommitElems(), this.getCommitId(hash));
 		if (!row) {
-			showErrorMessage('This commit is no longer in the current history.');
+			showErrorMessage(localize('This commit is no longer in the current history.'));
 			return;
 		}
 		this.loadCommitDetails(row);
@@ -381,8 +381,8 @@ class GitGraphView {
 
 	private restorePathFilterState(repo: string) {
 		const path = this.gitRepos[repo].pathFilter;
-		const options: DropdownOption[] = [{ name: 'All', value: SHOW_ALL_BRANCHES }];
-		if (path) options.push({ name: path === PATH_FILTER_WS_ALL ? 'Workspace (all)' : path, value: path });
+		const options: DropdownOption[] = [{ name: localize('All'), value: SHOW_ALL_BRANCHES }];
+		if (path) options.push({ name: path === PATH_FILTER_WS_ALL ? localize('Workspace (all)') : path, value: path });
 		this.pathFilterDropdown.setOptions(options, [path || SHOW_ALL_BRANCHES]);
 		this.updateSimplifyState();
 	}
@@ -641,7 +641,7 @@ class GitGraphView {
 						this.loadCommitDetails(commitElem);
 					}
 				} else {
-					showErrorMessage('Unable to resume Code Review, it could not be found in the latest ' + this.maxCommits + ' commits that were loaded in this repository.');
+					showErrorMessage(localize('Unable to resume Code Review, it could not be found in the latest {0} commits that were loaded in this repository.', this.maxCommits));
 				}
 			} else if (this.loadViewTo.runCommandOnLoad) {
 				switch (this.loadViewTo.runCommandOnLoad) {
@@ -682,7 +682,7 @@ class GitGraphView {
 		if (msg.error === null) {
 			this.loadRepoInfo(msg.branches, msg.head, msg.remotes, msg.stashes, msg.isRepo);
 		} else {
-			this.displayLoadDataError('Unable to load Repository Info', msg.error);
+			this.displayLoadDataError(localize('Unable to load Repository Info'), msg.error);
 		}
 	}
 
@@ -699,9 +699,9 @@ class GitGraphView {
 			this.loadCommits(commits, msg.head, msg.tags, msg.moreCommitsAvailable, msg.onlyFollowFirstParent, msg.pathFilterActive);
 		} else {
 			const error = this.gitBranches.length === 0 && msg.error.indexOf('bad revision \'HEAD\'') > -1
-				? 'There are no commits in this repository.'
+				? localize('There are no commits in this repository.')
 				: msg.error;
-			this.displayLoadDataError('Unable to load Commits', error);
+			this.displayLoadDataError(localize('Unable to load Commits'), error);
 		}
 	}
 
@@ -726,7 +726,7 @@ class GitGraphView {
 		this.findWidget.graphFailed();
 		this.loadViewTo = null;
 		this.renderRefreshButton();
-		dialog.showError(message, reason, 'Retry', () => {
+		dialog.showError(message, reason, localize('Retry'), () => {
 			this.refresh(true);
 		});
 	}
@@ -774,10 +774,10 @@ class GitGraphView {
 
 	public getBranchOptions(includeShowAll?: boolean): ReadonlyArray<DialogSelectInputOption> {
 		const options: DialogSelectInputOption[] = [];
-		if (includeShowAll) options.push({ name: 'Show All', value: SHOW_ALL_BRANCHES });
+		if (includeShowAll) options.push({ name: localize('Show All'), value: SHOW_ALL_BRANCHES });
 		options.push({ name: 'HEAD', value: 'HEAD' });
 		for (let i = 0; i < this.config.customBranchGlobPatterns.length; i++) {
-			options.push({ name: 'Glob: ' + this.config.customBranchGlobPatterns[i].name, value: this.config.customBranchGlobPatterns[i].glob });
+			options.push({ name: `${localize('Glob:')} ` + this.config.customBranchGlobPatterns[i].name, value: this.config.customBranchGlobPatterns[i].glob });
 		}
 		const hiddenBranches = this.gitRepos[this.currentRepo]?.hideBranches || [];
 		for (let i = 0; i < this.gitBranches.length; i++) {
@@ -789,7 +789,7 @@ class GitGraphView {
 				name: branch.indexOf('remotes/') === 0 ? branch.substring(8) : branch,
 				value: branch,
 				actionIcon: isHidden ? SVG_ICONS.eyeClosed : SVG_ICONS.eyeOpen,
-				actionTitle: (isHidden ? 'Show ' : 'Hide ') + (branch.indexOf('remotes/') === 0 ? branch.substring(8) : branch),
+				actionTitle: (isHidden ? `${localize('Show')} ` : `${localize('Hide')} `) + (branch.indexOf('remotes/') === 0 ? branch.substring(8) : branch),
 				actionValue: branchRef
 			});
 		}
@@ -823,7 +823,7 @@ class GitGraphView {
 	}
 	public getAuthorOptions(): ReadonlyArray<DialogSelectInputOption> {
 		const options: DialogSelectInputOption[] = [];
-		options.push({ name: 'All', value: SHOW_ALL_BRANCHES });
+		options.push({ name: localize('All'), value: SHOW_ALL_BRANCHES });
 		if (this.gitConfig && this.gitConfig.authors) {
 			for (let i = 0; i < this!.gitConfig!.authors.length; i++) {
 				const author = this!.gitConfig!.authors[i];
@@ -972,7 +972,7 @@ class GitGraphView {
 
 		this.renderRefreshButton();
 		if (this.commits.length === 0) {
-			this.tableElem.innerHTML = '<h2 id="loadingHeader">' + SVG_ICONS.loading + 'Loading ...</h2>';
+			this.tableElem.innerHTML = '<h2 id="loadingHeader">' + SVG_ICONS.loading + `${localize('Loading ...')}</h2>`;
 		}
 
 		if (skipRepoInfo) {
@@ -1257,15 +1257,15 @@ class GitGraphView {
 		}).join('<br>');
 
 		dialog.showForm(
-			`Are you sure you want to squash ${selectedCommits.length} commits into one?<br><br>` +
+			`${localize('Are you sure you want to squash')} ${selectedCommits.length} ${localize('commits into one?')}<br><br>` +
 			`${commitsList}`,
 			[{
 				type: DialogInputType.Text,
-				name: 'Commit Message',
+				name: localize('Commit Message'),
 				default: newestCommitData.message,
-				placeholder: 'Enter the commit message for the squashed commit'
-			}, { type: DialogInputType.Checkbox, name: 'No Verify', value: false }],
-			'Yes, squash commits',
+				placeholder: localize('Enter the commit message for the squashed commit')
+			}, { type: DialogInputType.Checkbox, name: localize('No Verify'), value: false }],
+			localize('Yes, squash commits'),
 			(values) => {
 				const commitMessage = <string>values[0];
 				const noVerify = <boolean>values[1];
@@ -1275,7 +1275,7 @@ class GitGraphView {
 					commits: selectedCommits,
 					commitMessage: commitMessage,
 					noVerify: noVerify
-				}, 'Squashing Commits');
+				}, localize('Squashing Commits'));
 				this.clearCommitSelection();
 			},
 			target
@@ -1292,15 +1292,15 @@ class GitGraphView {
 		}).join('<br>');
 
 		dialog.showConfirmation(
-			`Are you sure you want to permanently drop ${selectedCommits.length} commit${selectedCommits.length > 1 ? 's' : ''}?<br><br>${commitsList}` +
-			(this.onlyFollowFirstParent ? '<br/><br/><i>Note: By enabling "Only follow the first parent of commits", some commits may have been hidden from the Git Graph View that could affect the outcome of performing this action.</i>' : ''),
-			'Yes, drop',
+			localizePlural(selectedCommits.length, 'Are you sure you want to permanently drop {0} commit?', 'Are you sure you want to permanently drop {0} commits?', selectedCommits.length) + '<br><br>' + commitsList +
+			(this.onlyFollowFirstParent ? `<br/><br/><i>${localize('Note: By enabling "Only follow the first parent of commits", some commits may have been hidden from the Git Graph View that could affect the outcome of performing this action.')}</i>` : ''),
+			localize('Yes, drop'),
 			() => {
 				runAction({
 					command: 'dropCommits',
 					repo: this.currentRepo,
 					commits: selectedCommits
-				}, 'Dropping Commits');
+				}, localize('Dropping Commits'));
 				this.clearCommitSelection();
 			},
 			target
@@ -1312,19 +1312,19 @@ class GitGraphView {
 		const commit = this.commits[this.commitLookup[hash]];
 
 		dialog.showForm(
-			`Edit commit message for <b><i>${abbrevCommit(hash)}</i></b>:`,
+			`${localize('Edit commit message for')} <b><i>${abbrevCommit(hash)}</i></b>:`,
 			[{
 				type: DialogInputType.Text,
-				name: 'Commit Message',
+				name: localize('Commit Message'),
 				default: commit.message,
-				placeholder: 'Enter the new commit message'
+				placeholder: localize('Enter the new commit message')
 			},
-			{ type: DialogInputType.Checkbox, name: 'No Verify', value: false }],
-			'Update Message',
+			{ type: DialogInputType.Checkbox, name: localize('No Verify'), value: false }],
+			localize('Update Message'),
 			(values) => {
 				const newMessage = <string>values[0];
 				if (newMessage.trim() === '') {
-					dialog.showError('Commit message cannot be empty.', null, null, null);
+					dialog.showError(localize('Commit message cannot be empty.'), null, null, null);
 					return;
 				}
 				if (newMessage === commit.message) {
@@ -1336,7 +1336,7 @@ class GitGraphView {
 					commitHash: hash,
 					message: newMessage,
 					noVerify: <boolean>values[1]
-				}, 'Editing Commit Message');
+				}, localize('Editing Commit Message'));
 			},
 			target
 		);
@@ -1424,10 +1424,10 @@ class GitGraphView {
 			markdown: this.config.markdown
 		});
 
-		let html = '<tr id="tableColHeaders"><th id="tableHeaderGraphCol" class="tableColHeader" data-col="0">Graph</th><th class="tableColHeader" data-col="1">Description</th>' +
-			(colVisibility.date ? '<th class="tableColHeader dateCol" data-col="2">Date</th>' : '') +
-			(colVisibility.author ? '<th class="tableColHeader authorCol" data-col="3">Author</th>' : '') +
-			(colVisibility.commit ? '<th class="tableColHeader" data-col="4">Commit</th>' : '') +
+		let html = `<tr id="tableColHeaders"><th id="tableHeaderGraphCol" class="tableColHeader" data-col="0">${localize('Graph')}</th><th class="tableColHeader" data-col="1">${localize('Description')}</th>` +
+			(colVisibility.date ? `<th class="tableColHeader dateCol" data-col="2">${localize('Date')}</th>` : '') +
+			(colVisibility.author ? `<th class="tableColHeader authorCol" data-col="3">${localize('Author')}</th>` : '') +
+			(colVisibility.commit ? `<th class="tableColHeader" data-col="4">${localize('Commit')}</th>` : '') +
 			'</tr>';
 
 		const top = this.viewElem.scrollTop;
@@ -1435,7 +1435,7 @@ class GitGraphView {
 		this.commitWindow = new CommitWindow(this.tableElem.querySelector('tbody')!, this.commits.length, i => {
 			let commit = this.commits[i];
 
-			let message = '<span class="text">' + textFormatter.format(commit.message) + '</span>';
+			let message = '<span class="text">' + textFormatter.format(displayCommitMessage(commit)) + '</span>';
 			let date = formatShortDate(commit.date);
 			let branchLabels = this.getVisibleBranchLabels(commit.heads, commit.remotes);
 			let refBranches = '', refTags = '', j, k, refName, remoteName, refActive, refHtml, branchCheckedOutAtCommit: string | null = null;
@@ -1469,8 +1469,8 @@ class GitGraphView {
 
 			const commitDot = commit.hash === this.commitHead
 				? '<span class="commitHeadDot" title="' + (branchCheckedOutAtCommit !== null
-					? 'The branch ' + escapeHtml('"' + branchCheckedOutAtCommit + '"') + ' is currently checked out at this commit'
-					: 'This commit is currently checked out'
+					? `${localize('The branch')} ` + escapeHtml('"' + branchCheckedOutAtCommit + '"') + ` ${localize('is currently checked out at this commit')}`
+					: localize('This commit is currently checked out')
 				) + '."></span>'
 				: '';
 
@@ -1487,7 +1487,7 @@ class GitGraphView {
 		this.updateWindow([], true);
 		this.viewElem.scrollTop = top;
 		this.scheduleWindow();
-		this.footerElem.innerHTML = this.moreCommitsAvailable ? '<div id="loadMoreCommitsBtn" class="roundedBtn">Load More Commits</div>' : '';
+		this.footerElem.innerHTML = this.moreCommitsAvailable ? `<div id="loadMoreCommitsBtn" class="roundedBtn">${localize('Load More Commits')}</div>` : '';
 		this.makeTableResizable();
 		this.renderedGitBranchHead = this.gitBranchHead;
 
@@ -1543,7 +1543,7 @@ class GitGraphView {
 	private renderUncommittedChanges() {
 		const colVisibility = this.getColumnVisibility(), date = formatShortDate(this.commits[0].date);
 		if (!document.getElementById('uncommittedChanges')) return;
-		document.getElementById('uncommittedChanges')!.innerHTML = '<td></td><td><b>' + escapeHtml(this.commits[0].message) + '</b></td>' +
+		document.getElementById('uncommittedChanges')!.innerHTML = '<td></td><td><b>' + escapeHtml(displayCommitMessage(this.commits[0])) + '</b></td>' +
 			(colVisibility.date ? '<td class="dateCol text" title="' + date.title + '">' + date.formatted + '</td>' : '') +
 			(colVisibility.author ? '<td class="authorCol text" title="* <>">*</td>' : '') +
 			(colVisibility.commit ? '<td class="text" title="*">*</td>' : '');
@@ -1555,7 +1555,7 @@ class GitGraphView {
 
 	public renderRefreshButton() {
 		const enabled = !this.currentRepoRefreshState.inProgress;
-		this.refreshBtnElem.title = enabled ? 'Refresh' : 'Refreshing';
+		this.refreshBtnElem.title = enabled ? localize('Refresh') : localize('Refreshing');
 		this.refreshBtnElem.innerHTML = enabled ? SVG_ICONS.refresh : SVG_ICONS.loading;
 		alterClass(this.refreshBtnElem, CLASS_REFRESHING, !enabled);
 	}
@@ -1570,11 +1570,11 @@ class GitGraphView {
 			urls: true
 		});
 		dialog.showMessage(
-			'Tag <b><i>' + escapeHtml(tagName) + '</i></b><br><span class="messageContent">' +
-			'<b>Object: </b>' + escapeHtml(details.hash) + '<br>' +
-			'<b>Commit: </b>' + escapeHtml(commitHash) + '<br>' +
-			'<b>Tagger: </b>' + escapeHtml(details.taggerName) + ' &lt;<a class="' + CLASS_EXTERNAL_URL + '" href="mailto:' + escapeHtml(details.taggerEmail) + '" tabindex="-1">' + escapeHtml(details.taggerEmail) + '</a>&gt;' + (details.signature !== null ? generateSignatureHtml(details.signature) : '') + '<br>' +
-			'<b>Date: </b>' + formatLongDate(details.taggerDate) + '<br><br>' +
+			`${localize('Tag')} <b><i>` + escapeHtml(tagName) + '</i></b><br><span class="messageContent">' +
+			`<b>${localize('Object:')} </b>` + escapeHtml(details.hash) + '<br>' +
+			`<b>${localize('Commit:')} </b>` + escapeHtml(commitHash) + '<br>' +
+			`<b>${localize('Tagger:')} </b>` + escapeHtml(details.taggerName) + ' &lt;<a class="' + CLASS_EXTERNAL_URL + '" href="mailto:' + escapeHtml(details.taggerEmail) + '" tabindex="-1">' + escapeHtml(details.taggerEmail) + '</a>&gt;' + (details.signature !== null ? generateSignatureHtml(details.signature) : '') + '<br>' +
+			`<b>${localize('Date:')} </b>` + formatLongDate(details.taggerDate) + '<br><br>' +
 			textFormatter.format(details.message) +
 			'</span>'
 		);
@@ -1593,62 +1593,62 @@ class GitGraphView {
 
 		return [[
 			{
-				title: 'Checkout Branch',
+				title: localize('Checkout Branch'),
 				visible: visibility.checkout && this.gitBranchHead !== refName,
 				onClick: () => this.checkoutBranchAction(refName, null, null, target)
 			}, {
-				title: 'Rename Branch' + ELLIPSIS,
+				title: localize('Rename Branch') + ELLIPSIS,
 				visible: visibility.rename,
 				onClick: () => {
-					dialog.showRefInput('Enter the new name for branch <b><i>' + escapeHtml(refName) + '</i></b>:', refName, 'Rename Branch', (newName) => {
-						runAction({ command: 'renameBranch', repo: this.currentRepo, oldName: refName, newName: newName }, 'Renaming Branch');
+					dialog.showRefInput(`${localize('Enter the new name for branch')} <b><i>` + escapeHtml(refName) + '</i></b>:', refName, localize('Rename Branch'), (newName) => {
+						runAction({ command: 'renameBranch', repo: this.currentRepo, oldName: refName, newName: newName }, localize('Renaming Branch'));
 					}, target);
 				}
 			}, {
-				title: 'Create Branch' + ELLIPSIS,
+				title: localize('Create Branch') + ELLIPSIS,
 				visible: visibility.createBranch,
 				onClick: () => this.createBranchAction(target.hash, '', true, target)
 			}, {
-				title: 'Delete Branch' + ELLIPSIS,
+				title: localize('Delete Branch') + ELLIPSIS,
 				visible: visibility.delete && this.gitBranchHead !== refName,
 				onClick: () => {
 					let remotesWithBranch = this.gitRemotes.filter(remote => this.gitBranches.includes('remotes/' + remote + '/' + refName));
-					let inputs: DialogInput[] = [{ type: DialogInputType.Checkbox, name: 'Force Delete', value: this.config.dialogDefaults.deleteBranch.forceDelete }];
+					let inputs: DialogInput[] = [{ type: DialogInputType.Checkbox, name: localize('Force Delete'), value: this.config.dialogDefaults.deleteBranch.forceDelete }];
 					if (remotesWithBranch.length > 0) {
 						inputs.push({
 							type: DialogInputType.Checkbox,
-							name: 'Delete this branch on the remote' + (this.gitRemotes.length > 1 ? 's' : ''),
+							name: localizePlural(this.gitRemotes.length, 'Delete this branch on the remote', 'Delete this branch on the remotes'),
 							value: false,
-							info: 'This branch is on the remote' + (remotesWithBranch.length > 1 ? 's: ' : ' ') + formatCommaSeparatedList(remotesWithBranch.map((remote) => '"' + remote + '"'))
+							info: localizePlural(remotesWithBranch.length, 'This branch is on the remote {0}', 'This branch is on the remotes: {0}', formatCommaSeparatedList(remotesWithBranch.map((remote) => '"' + remote + '"')))
 						});
 					}
-					dialog.showForm('Are you sure you want to delete the branch <b><i>' + escapeHtml(refName) + '</i></b>?', inputs, 'Yes, delete', (values) => {
-						runAction({ command: 'deleteBranch', repo: this.currentRepo, branchName: refName, forceDelete: <boolean>values[0], deleteOnRemotes: remotesWithBranch.length > 0 && <boolean>values[1] ? remotesWithBranch : [] }, 'Deleting Branch');
+					dialog.showForm(`${localize('Are you sure you want to delete the branch')} <b><i>` + escapeHtml(refName) + '</i></b>?', inputs, localize('Yes, delete'), (values) => {
+						runAction({ command: 'deleteBranch', repo: this.currentRepo, branchName: refName, forceDelete: <boolean>values[0], deleteOnRemotes: remotesWithBranch.length > 0 && <boolean>values[1] ? remotesWithBranch : [] }, localize('Deleting Branch'));
 					}, target);
 				}
 			}, {
-				title: 'Merge into current branch' + ELLIPSIS,
+				title: localize('Merge into current branch') + ELLIPSIS,
 				visible: visibility.merge && this.gitBranchHead !== refName,
 				onClick: () => this.mergeAction(refName, refName, GG.MergeActionOn.Branch, target)
 			}, {
-				title: 'Rebase current Branch on Branch' + ELLIPSIS,
+				title: localize('Rebase current Branch on Branch') + ELLIPSIS,
 				visible: visibility.rebase && this.gitBranchHead !== refName,
 				onClick: () => this.rebaseAction(refName, refName, GG.RebaseActionOn.Branch, target)
 			}, {
-				title: 'Push Branch' + ELLIPSIS,
+				title: localize('Push Branch') + ELLIPSIS,
 				visible: visibility.push && this.gitRemotes.length > 0,
 				onClick: () => {
 					const multipleRemotes = this.gitRemotes.length > 1;
 					const inputs: DialogInput[] = [
-						{ type: DialogInputType.Checkbox, name: 'Set Upstream', value: true },
-						{ type: DialogInputType.Checkbox, name: 'No Verify', value: false },
+						{ type: DialogInputType.Checkbox, name: localize('Set Upstream'), value: true },
+						{ type: DialogInputType.Checkbox, name: localize('No Verify'), value: false },
 						{
 							type: DialogInputType.Radio,
-							name: 'Push Mode',
+							name: localize('Push Mode'),
 							options: [
-								{ name: 'Normal', value: GG.GitPushBranchMode.Normal },
-								{ name: 'Force With Lease', value: GG.GitPushBranchMode.ForceWithLease },
-								{ name: 'Force', value: GG.GitPushBranchMode.Force }
+								{ name: localize('Normal'), value: GG.GitPushBranchMode.Normal },
+								{ name: localize('Force With Lease'), value: GG.GitPushBranchMode.ForceWithLease },
+								{ name: localize('Force'), value: GG.GitPushBranchMode.Force }
 							],
 							default: GG.GitPushBranchMode.Normal
 						}
@@ -1657,14 +1657,14 @@ class GitGraphView {
 					if (multipleRemotes) {
 						inputs.unshift({
 							type: DialogInputType.Select,
-							name: 'Push to Remote(s)',
+							name: localize('Push to Remote(s)'),
 							defaults: [this.getPushRemote(refName)],
 							options: this.gitRemotes.map((remote) => ({ name: remote, value: remote })),
 							multiple: true
 						});
 					}
 
-					dialog.showForm('Are you sure you want to push the branch <b><i>' + escapeHtml(refName) + '</i></b>' + (multipleRemotes ? '' : ' to the remote <b><i>' + escapeHtml(this.gitRemotes[0]) + '</i></b>') + '?', inputs, 'Yes, push', (values) => {
+					dialog.showForm(`${localize('Are you sure you want to push the branch')} <b><i>` + escapeHtml(refName) + '</i></b>' + (multipleRemotes ? '' : ` ${localize('to the remote')} <b><i>` + escapeHtml(this.gitRemotes[0]) + '</i></b>') + '?', inputs, localize('Yes, push'), (values) => {
 						const remotes = multipleRemotes ? <string[]>values.shift() : [this.gitRemotes[0]];
 						const setUpstream = <boolean>values[0];
 						const noVerify = <boolean>values[1];
@@ -1677,62 +1677,62 @@ class GitGraphView {
 							mode: <GG.GitPushBranchMode>values[2],
 							noVerify: noVerify,
 							willUpdateBranchConfig: setUpstream && remotes.length > 0 && (this.gitConfig === null || typeof this.gitConfig.branches[refName] === 'undefined' || this.gitConfig.branches[refName].remote !== remotes[remotes.length - 1])
-						}, 'Pushing Branch');
+						}, localize('Pushing Branch'));
 					}, target);
 				}
 			}, {
-				title: 'Pull Branch' + ELLIPSIS,
+				title: localize('Pull Branch') + ELLIPSIS,
 				visible: visibility.pull && this.gitRemotes.length > 0,
 				onClick: () => {
 					const trackingRemote = this.getRemoteForBranch(refName);
 					if (!trackingRemote) {
-						dialog.showError('Cannot pull branch <b><i>' + escapeHtml(refName) + '</i></b> because it is not tracking a remote branch. You may need to set an upstream branch first.', 'Pull Branch', null, null);
+						dialog.showError(`${localize('Cannot pull branch')} <b><i>` + escapeHtml(refName) + `</i></b> ${localize('because it is not tracking a remote branch. You may need to set an upstream branch first.')}`, localize('Pull Branch'), null, null);
 						return;
 					}
-					dialog.showForm('Are you sure you want to update the local branch <b><i>' + escapeHtml(refName) + '</i></b> with the latest changes from <b><i>' + escapeHtml(trackingRemote + '/' + refName) + '</i></b>?', [{
+					dialog.showForm(`${localize('Are you sure you want to update the local branch')} <b><i>` + escapeHtml(refName) + `</i></b> ${localize('with the latest changes from')} <b><i>` + escapeHtml(trackingRemote + '/' + refName) + '</i></b>?', [{
 						type: DialogInputType.Checkbox,
-						name: 'Force Update',
+						name: localize('Force Update'),
 						value: this.config.dialogDefaults.fetchIntoLocalBranch.forceFetch,
-						info: 'Force the local branch to be reset to the remote branch (discard local commits).'
-					}], 'Yes, update', (values) => {
-						runAction({ command: 'fetchIntoLocalBranch', repo: this.currentRepo, remote: trackingRemote, remoteBranch: refName, localBranch: refName, force: <boolean>values[0] }, 'Updating Branch');
+						info: localize('Force the local branch to be reset to the remote branch (discard local commits).')
+					}], localize('Yes, update'), (values) => {
+						runAction({ command: 'fetchIntoLocalBranch', repo: this.currentRepo, remote: trackingRemote, remoteBranch: refName, localBranch: refName, force: <boolean>values[0] }, localize('Updating Branch'));
 					}, target);
 				}
 			}
 		], [
 			this.getViewIssueAction(refName, visibility.viewIssue, target),
 			{
-				title: 'Create Pull Request' + ELLIPSIS,
+				title: localize('Create Pull Request') + ELLIPSIS,
 				visible: visibility.createPullRequest && this.gitRepos[this.currentRepo].pullRequestConfig !== null,
 				onClick: () => {
 					const config = this.gitRepos[this.currentRepo].pullRequestConfig;
 					if (config === null) return;
-					dialog.showCheckbox('Are you sure you want to create a Pull Request for branch <b><i>' + escapeHtml(refName) + '</i></b>?', 'Push branch before creating the Pull Request', true, 'Yes, create Pull Request', (push) => {
-						runAction({ command: 'createPullRequest', repo: this.currentRepo, config: config, sourceRemote: config.sourceRemote, sourceOwner: config.sourceOwner, sourceRepo: config.sourceRepo, sourceBranch: refName, push: push }, 'Creating Pull Request');
+					dialog.showCheckbox(`${localize('Are you sure you want to create a Pull Request for branch')} <b><i>` + escapeHtml(refName) + '</i></b>?', localize('Push branch before creating the Pull Request'), true, localize('Yes, create Pull Request'), (push) => {
+						runAction({ command: 'createPullRequest', repo: this.currentRepo, config: config, sourceRemote: config.sourceRemote, sourceOwner: config.sourceOwner, sourceRepo: config.sourceRepo, sourceBranch: refName, push: push }, localize('Creating Pull Request'));
 					}, target);
 				}
 			}
 		], [
 			{
-				title: 'Create Archive',
+				title: localize('Create Archive'),
 				visible: visibility.createArchive,
 				onClick: () => {
-					runAction({ command: 'createArchive', repo: this.currentRepo, ref: refName }, 'Creating Archive');
+					runAction({ command: 'createArchive', repo: this.currentRepo, ref: refName }, localize('Creating Archive'));
 				}
 			},
 			{
-				title: 'Select in Branches Dropdown',
+				title: localize('Select in Branches Dropdown'),
 				visible: visibility.selectInBranchesDropdown && (!isSelectedInBranchesDropdown || this.branchDropdown.isShowAllSelected()),
 				onClick: (e) => this.branchDropdown.selectOption(refName, e)
 			},
 			{
-				title: 'Unselect in Branches Dropdown',
+				title: localize('Unselect in Branches Dropdown'),
 				visible: visibility.unselectInBranchesDropdown && isSelectedInBranchesDropdown,
 				onClick: () => this.branchDropdown.unselectOption(refName)
 			}
 		], [
 			{
-				title: 'Copy Branch Name to Clipboard',
+				title: localize('Copy Branch Name to Clipboard'),
 				visible: visibility.copyName,
 				onClick: () => {
 					sendMessage({ command: 'copyToClipboard', type: 'Branch Name', data: refName });
@@ -1748,7 +1748,7 @@ class GitGraphView {
 		// Squash option (requires contiguous commits)
 		if (this.areSelectedCommitsContiguous() && this.areSelectedCommitsOnCurrentBranch()) {
 			multiSelectActions.push({
-				title: 'Squash Selected Commits' + ELLIPSIS,
+				title: localize('Squash Selected Commits') + ELLIPSIS,
 				visible: true,
 				onClick: () => this.squashCommitsAction(target)
 			});
@@ -1757,7 +1757,7 @@ class GitGraphView {
 		// Drop option (check if all selected commits can be dropped)
 		if (this.dropCommitsPossible() && this.areSelectedCommitsOnCurrentBranch()) {
 			multiSelectActions.push({
-				title: 'Drop Selected Commits' + ELLIPSIS,
+				title: localize('Drop Selected Commits') + ELLIPSIS,
 				visible: visibility.drop,
 				onClick: () => this.dropSelectedCommitsAction(target)
 			});
@@ -1773,24 +1773,24 @@ class GitGraphView {
 
 		return [...actions, [
 			{
-				title: 'Add Tag' + ELLIPSIS,
+				title: localize('Add Tag') + ELLIPSIS,
 				visible: visibility.addTag,
 				onClick: () => this.addTagAction(hash, '', this.config.dialogDefaults.addTag.type, '', null, target)
 			}, {
-				title: 'Create Branch' + ELLIPSIS,
+				title: localize('Create Branch') + ELLIPSIS,
 				visible: visibility.createBranch,
 				onClick: () => this.createBranchAction(hash, '', this.config.dialogDefaults.createBranch.checkout, target)
 			}
 		], [
 			{
-				title: 'Checkout' + (globalState.alwaysAcceptCheckoutCommit ? '' : ELLIPSIS),
+				title: localize('Checkout') + (globalState.alwaysAcceptCheckoutCommit ? '' : ELLIPSIS),
 				visible: visibility.checkout,
 				onClick: () => {
-					const checkoutCommit = () => runAction({ command: 'checkoutCommit', repo: this.currentRepo, commitHash: hash }, 'Checking out Commit');
+					const checkoutCommit = () => runAction({ command: 'checkoutCommit', repo: this.currentRepo, commitHash: hash }, localize('Checking out Commit'));
 					if (globalState.alwaysAcceptCheckoutCommit) {
 						checkoutCommit();
 					} else {
-						dialog.showCheckbox('Are you sure you want to checkout commit <b><i>' + abbrevCommit(hash) + '</i></b>? This will result in a \'detached HEAD\' state.', 'Always Accept', false, 'Yes, checkout', (alwaysAccept) => {
+						dialog.showCheckbox(`${localize('Are you sure you want to checkout commit')} <b><i>` + abbrevCommit(hash) + `</i></b>${localize('? This will result in a \'detached HEAD\' state.')}`, localize('Always Accept'), false, localize('Yes, checkout'), (alwaysAccept) => {
 							if (alwaysAccept) {
 								updateGlobalViewState('alwaysAcceptCheckoutCommit', true);
 							}
@@ -1799,7 +1799,7 @@ class GitGraphView {
 					}
 				}
 			}, {
-				title: 'Cherry Pick' + ELLIPSIS,
+				title: localize('Cherry Pick') + ELLIPSIS,
 				visible: visibility.cherrypick,
 				onClick: () => {
 					const isMerge = commit.parents.length > 1;
@@ -1811,25 +1811,25 @@ class GitGraphView {
 						}));
 						inputs.push({
 							type: DialogInputType.Select,
-							name: 'Parent Hash',
+							name: localize('Parent Hash'),
 							options: options,
 							default: '1',
-							info: 'Choose the parent hash on the main branch, to cherry pick the commit relative to.'
+							info: localize('Choose the parent hash on the main branch, to cherry pick the commit relative to.')
 						});
 					}
 					inputs.push({
 						type: DialogInputType.Checkbox,
-						name: 'Record Origin',
+						name: localize('Record Origin'),
 						value: this.config.dialogDefaults.cherryPick.recordOrigin,
-						info: 'Record that this commit was the origin of the cherry pick by appending a line to the original commit message that states "(cherry picked from commit ...​)".'
+						info: localize('Record that this commit was the origin of the cherry pick by appending a line to the original commit message that states "(cherry picked from commit ...​)".')
 					}, {
 						type: DialogInputType.Checkbox,
-						name: 'No Commit',
+						name: localize('No Commit'),
 						value: this.config.dialogDefaults.cherryPick.noCommit,
-						info: 'Cherry picked changes will be staged but not committed, so that you can select and commit specific parts of this commit.'
+						info: localize('Cherry picked changes will be staged but not committed, so that you can select and commit specific parts of this commit.')
 					});
 
-					dialog.showForm('Are you sure you want to cherry pick commit <b><i>' + abbrevCommit(hash) + '</i></b>?', inputs, 'Yes, cherry pick', (values) => {
+					dialog.showForm(`${localize('Are you sure you want to cherry pick commit')} <b><i>` + abbrevCommit(hash) + '</i></b>?', inputs, localize('Yes, cherry pick'), (values) => {
 						let parentIndex = isMerge ? parseInt(<string>values.shift()) : 0;
 						runAction({
 							command: 'cherrypickCommit',
@@ -1838,11 +1838,11 @@ class GitGraphView {
 							parentIndex: parentIndex,
 							recordOrigin: <boolean>values[0],
 							noCommit: <boolean>values[1]
-						}, 'Cherry picking Commit');
+						}, localize('Cherry picking Commit'));
 					}, target);
 				}
 			}, {
-				title: 'Revert' + ELLIPSIS,
+				title: localize('Revert') + ELLIPSIS,
 				visible: visibility.revert,
 				onClick: () => {
 					if (commit.parents.length > 1) {
@@ -1850,68 +1850,68 @@ class GitGraphView {
 							name: abbrevCommit(hash) + (typeof this.commitLookup[hash] === 'number' ? ': ' + this.commits[this.commitLookup[hash]].message : ''),
 							value: (index + 1).toString()
 						}));
-						dialog.showSelect('Are you sure you want to revert merge commit <b><i>' + abbrevCommit(hash) + '</i></b>? Choose the parent hash on the main branch, to revert the commit relative to:', '1', options, 'Yes, revert', (parentIndex) => {
-							runAction({ command: 'revertCommit', repo: this.currentRepo, commitHash: hash, parentIndex: parseInt(parentIndex) }, 'Reverting Commit');
+						dialog.showSelect(`${localize('Are you sure you want to revert merge commit')} <b><i>` + abbrevCommit(hash) + `</i></b>${localize('? Choose the parent hash on the main branch, to revert the commit relative to:')}`, '1', options, localize('Yes, revert'), (parentIndex) => {
+							runAction({ command: 'revertCommit', repo: this.currentRepo, commitHash: hash, parentIndex: parseInt(parentIndex) }, localize('Reverting Commit'));
 						}, target);
 					} else {
-						dialog.showConfirmation('Are you sure you want to revert commit <b><i>' + abbrevCommit(hash) + '</i></b>?', 'Yes, revert', () => {
-							runAction({ command: 'revertCommit', repo: this.currentRepo, commitHash: hash, parentIndex: 0 }, 'Reverting Commit');
+						dialog.showConfirmation(`${localize('Are you sure you want to revert commit')} <b><i>` + abbrevCommit(hash) + '</i></b>?', localize('Yes, revert'), () => {
+							runAction({ command: 'revertCommit', repo: this.currentRepo, commitHash: hash, parentIndex: 0 }, localize('Reverting Commit'));
 						}, target);
 					}
 				}
 			}, {
-				title: 'Edit Message' + ELLIPSIS,
+				title: localize('Edit Message') + ELLIPSIS,
 				visible: visibility.editMessage && this.areSelectedCommitsOnCurrentBranch(),
 				onClick: () => this.editCommitMessageAction(target)
 			}, {
-				title: 'Reset Last Commit' + ELLIPSIS,
+				title: localize('Reset Last Commit') + ELLIPSIS,
 				visible: visibility.undo && hash === this.commitHead,
 				onClick: () => {
-					dialog.showConfirmation('Are you sure you want to reset the last commit? This will keep all changes from the commit as uncommitted changes.', 'Yes, reset the last commit', () => {
-						runAction({ command: 'undoLastCommit', repo: this.currentRepo }, 'Resetting Last Commit');
+					dialog.showConfirmation(localize('Are you sure you want to reset the last commit? This will keep all changes from the commit as uncommitted changes.'), localize('Yes, reset the last commit'), () => {
+						runAction({ command: 'undoLastCommit', repo: this.currentRepo }, localize('Resetting Last Commit'));
 					}, target);
 				}
 			}, {
-				title: 'Drop' + ELLIPSIS,
+				title: localize('Drop') + ELLIPSIS,
 				visible: visibility.drop && this.graph.dropCommitPossible(this.commitLookup[hash]),
 				onClick: () => {
-					dialog.showConfirmation('Are you sure you want to permanently drop commit <b><i>' + abbrevCommit(hash) + '</i></b>?' + (this.onlyFollowFirstParent ? '<br/><i>Note: By enabling "Only follow the first parent of commits", some commits may have been hidden from the Git Graph View that could affect the outcome of performing this action.</i>' : ''), 'Yes, drop', () => {
-						runAction({ command: 'dropCommit', repo: this.currentRepo, commitHash: hash }, 'Dropping Commit');
+					dialog.showConfirmation(`${localize('Are you sure you want to permanently drop commit')} <b><i>` + abbrevCommit(hash) + '</i></b>?' + (this.onlyFollowFirstParent ? `<br/><i>${localize('Note: By enabling "Only follow the first parent of commits", some commits may have been hidden from the Git Graph View that could affect the outcome of performing this action.')}</i>` : ''), localize('Yes, drop'), () => {
+						runAction({ command: 'dropCommit', repo: this.currentRepo, commitHash: hash }, localize('Dropping Commit'));
 					}, target);
 				}
 			}
 		], [
 			{
-				title: 'Merge into current branch' + ELLIPSIS,
+				title: localize('Merge into current branch') + ELLIPSIS,
 				visible: visibility.merge,
 				onClick: () => this.mergeAction(hash, abbrevCommit(hash), GG.MergeActionOn.Commit, target)
 			}, {
-				title: 'Rebase' + ELLIPSIS,
+				title: localize('Rebase') + ELLIPSIS,
 				visible: visibility.rebase,
 				onClick: () => this.rebaseAction(hash, abbrevCommit(hash), GG.RebaseActionOn.Commit, target)
 			}, {
-				title: 'Reset current branch to this Commit' + ELLIPSIS,
+				title: localize('Reset current branch to this Commit') + ELLIPSIS,
 				visible: visibility.reset,
 				onClick: () => {
-					dialog.showSelect('Are you sure you want to reset ' + (this.gitBranchHead !== null ? '<b><i>' + escapeHtml(this.gitBranchHead) + '</i></b> (the current branch)' : 'the current branch') + ' to commit <b><i>' + abbrevCommit(hash) + '</i></b>?', this.config.dialogDefaults.resetCommit.mode, [
-						{ name: 'Soft - Keep all changes, but reset head', value: GG.GitResetMode.Soft },
-						{ name: 'Mixed - Keep working tree, but reset index', value: GG.GitResetMode.Mixed },
-						{ name: 'Hard - Discard all changes', value: GG.GitResetMode.Hard }
-					], 'Yes, reset', (mode) => {
-						runAction({ command: 'resetToCommit', repo: this.currentRepo, commit: hash, resetMode: <GG.GitResetMode>mode }, 'Resetting to Commit');
+					dialog.showSelect(`${localize('Are you sure you want to reset')} ` + (this.gitBranchHead !== null ? '<b><i>' + escapeHtml(this.gitBranchHead) + `</i></b> ${localize('(the current branch)')}` : localize('the current branch')) + ` ${localize('to commit')} <b><i>` + abbrevCommit(hash) + '</i></b>?', this.config.dialogDefaults.resetCommit.mode, [
+						{ name: localize('Soft - Keep all changes, but reset head'), value: GG.GitResetMode.Soft },
+						{ name: localize('Mixed - Keep working tree, but reset index'), value: GG.GitResetMode.Mixed },
+						{ name: localize('Hard - Discard all changes'), value: GG.GitResetMode.Hard }
+					], localize('Yes, reset'), (mode) => {
+						runAction({ command: 'resetToCommit', repo: this.currentRepo, commit: hash, resetMode: <GG.GitResetMode>mode }, localize('Resetting to Commit'));
 					}, target);
 				}
 			}
 		], [
 			{
-				title: 'Copy Commit Hash to Clipboard',
+				title: localize('Copy Commit Hash to Clipboard'),
 				visible: visibility.copyHash,
 				onClick: () => {
 					sendMessage({ command: 'copyToClipboard', type: 'Commit Hash', data: hash });
 				}
 			},
 			{
-				title: 'Copy Commit Subject to Clipboard',
+				title: localize('Copy Commit Subject to Clipboard'),
 				visible: visibility.copySubject,
 				onClick: () => {
 					sendMessage({ command: 'copyToClipboard', type: 'Commit Subject', data: commit.message });
@@ -1927,55 +1927,55 @@ class GitGraphView {
 		const isSelectedInBranchesDropdown = this.branchDropdown.isSelected(prefixedRefName);
 		return [[
 			{
-				title: 'Checkout Branch' + ELLIPSIS,
+				title: localize('Checkout Branch') + ELLIPSIS,
 				visible: visibility.checkout,
 				onClick: () => this.checkoutBranchAction(refName, remote, null, target)
 			}, {
-				title: 'Create Branch' + ELLIPSIS,
+				title: localize('Create Branch') + ELLIPSIS,
 				visible: visibility.createBranch,
 				onClick: () => this.createBranchAction(target.hash, branchName, true, target)
 			}, {
-				title: 'Delete Remote Branch' + ELLIPSIS,
+				title: localize('Delete Remote Branch') + ELLIPSIS,
 				visible: visibility.delete && remote !== '',
 				onClick: () => {
-					dialog.showConfirmation('Are you sure you want to delete the remote branch <b><i>' + escapeHtml(refName) + '</i></b>?', 'Yes, delete', () => {
-						runAction({ command: 'deleteRemoteBranch', repo: this.currentRepo, branchName: branchName, remote: remote }, 'Deleting Remote Branch');
+					dialog.showConfirmation(`${localize('Are you sure you want to delete the remote branch')} <b><i>` + escapeHtml(refName) + '</i></b>?', localize('Yes, delete'), () => {
+						runAction({ command: 'deleteRemoteBranch', repo: this.currentRepo, branchName: branchName, remote: remote }, localize('Deleting Remote Branch'));
 					}, target);
 				}
 			}, {
-				title: 'Fetch into local branch' + ELLIPSIS,
+				title: localize('Fetch into local branch') + ELLIPSIS,
 				visible: visibility.fetch && remote !== '' && this.gitBranches.includes(branchName) && this.gitBranchHead !== branchName,
 				onClick: () => {
-					dialog.showForm('Are you sure you want to fetch the remote branch <b><i>' + escapeHtml(refName) + '</i></b> into the local branch <b><i>' + escapeHtml(branchName) + '</i></b>?', [{
+					dialog.showForm(`${localize('Are you sure you want to fetch the remote branch')} <b><i>` + escapeHtml(refName) + `</i></b> ${localize('into the local branch')} <b><i>` + escapeHtml(branchName) + '</i></b>?', [{
 						type: DialogInputType.Checkbox,
-						name: 'Force Fetch',
+						name: localize('Force Fetch'),
 						value: this.config.dialogDefaults.fetchIntoLocalBranch.forceFetch,
-						info: 'Force the local branch to be reset to this remote branch.'
-					}], 'Yes, fetch', (values) => {
-						runAction({ command: 'fetchIntoLocalBranch', repo: this.currentRepo, remote: remote, remoteBranch: branchName, localBranch: branchName, force: <boolean>values[0] }, 'Fetching Branch');
+						info: localize('Force the local branch to be reset to this remote branch.')
+					}], localize('Yes, fetch'), (values) => {
+						runAction({ command: 'fetchIntoLocalBranch', repo: this.currentRepo, remote: remote, remoteBranch: branchName, localBranch: branchName, force: <boolean>values[0] }, localize('Fetching Branch'));
 					}, target);
 				}
 			}, {
-				title: 'Merge into current branch' + ELLIPSIS,
+				title: localize('Merge into current branch') + ELLIPSIS,
 				visible: visibility.merge,
 				onClick: () => this.mergeAction(refName, refName, GG.MergeActionOn.RemoteTrackingBranch, target)
 			}, {
-				title: 'Pull into current branch' + ELLIPSIS,
+				title: localize('Pull into current branch') + ELLIPSIS,
 				visible: visibility.pull && remote !== '',
 				onClick: () => {
-					dialog.showForm('Are you sure you want to pull the remote branch <b><i>' + escapeHtml(refName) + '</i></b> into ' + (this.gitBranchHead !== null ? '<b><i>' + escapeHtml(this.gitBranchHead) + '</i></b> (the current branch)' : 'the current branch') + '? If a merge is required:', [
-						{ type: DialogInputType.Checkbox, name: 'Create a new commit even if fast-forward is possible', value: this.config.dialogDefaults.pullBranch.noFastForward },
-						{ type: DialogInputType.Checkbox, name: 'Squash Commits', value: this.config.dialogDefaults.pullBranch.squash, info: 'Create a single commit on the current branch whose effect is the same as merging this remote branch.' },
-						{ type: DialogInputType.Checkbox, name: 'No Verify', value: false, info: 'Skip Git hooks when creating the squash commit. Only applies when "Squash Commits" is enabled.' }
-					], 'Yes, pull', (values) => {
-						runAction({ command: 'pullBranch', repo: this.currentRepo, branchName: branchName, remote: remote, createNewCommit: <boolean>values[0], squash: <boolean>values[1], noVerify: <boolean>values[2] }, 'Pulling Branch');
+					dialog.showForm(`${localize('Are you sure you want to pull the remote branch')} <b><i>` + escapeHtml(refName) + `</i></b> ${localize('into')} ` + (this.gitBranchHead !== null ? '<b><i>' + escapeHtml(this.gitBranchHead) + `</i></b> ${localize('(the current branch)')}` : localize('the current branch')) + localize('? If a merge is required:'), [
+						{ type: DialogInputType.Checkbox, name: localize('Create a new commit even if fast-forward is possible'), value: this.config.dialogDefaults.pullBranch.noFastForward },
+						{ type: DialogInputType.Checkbox, name: localize('Squash Commits'), value: this.config.dialogDefaults.pullBranch.squash, info: localize('Create a single commit on the current branch whose effect is the same as merging this remote branch.') },
+						{ type: DialogInputType.Checkbox, name: localize('No Verify'), value: false, info: localize('Skip Git hooks when creating the squash commit. Only applies when "Squash Commits" is enabled.') }
+					], localize('Yes, pull'), (values) => {
+						runAction({ command: 'pullBranch', repo: this.currentRepo, branchName: branchName, remote: remote, createNewCommit: <boolean>values[0], squash: <boolean>values[1], noVerify: <boolean>values[2] }, localize('Pulling Branch'));
 					}, target);
 				}
 			}
 		], [
 			this.getViewIssueAction(refName, visibility.viewIssue, target),
 			{
-				title: 'Create Pull Request',
+				title: localize('Create Pull Request'),
 				visible: visibility.createPullRequest && this.gitRepos[this.currentRepo].pullRequestConfig !== null && branchName !== 'HEAD' &&
 					(this.gitRepos[this.currentRepo].pullRequestConfig!.sourceRemote === remote || this.gitRepos[this.currentRepo].pullRequestConfig!.destRemote === remote),
 				onClick: () => {
@@ -1991,30 +1991,30 @@ class GitGraphView {
 						sourceRepo: isDestRemote ? config.destRepo : config.sourceRepo,
 						sourceBranch: branchName,
 						push: false
-					}, 'Creating Pull Request');
+					}, localize('Creating Pull Request'));
 				}
 			}
 		], [
 			{
-				title: 'Create Archive',
+				title: localize('Create Archive'),
 				visible: visibility.createArchive,
 				onClick: () => {
-					runAction({ command: 'createArchive', repo: this.currentRepo, ref: refName }, 'Creating Archive');
+					runAction({ command: 'createArchive', repo: this.currentRepo, ref: refName }, localize('Creating Archive'));
 				}
 			},
 			{
-				title: 'Select in Branches Dropdown',
+				title: localize('Select in Branches Dropdown'),
 				visible: visibility.selectInBranchesDropdown && (!isSelectedInBranchesDropdown || this.branchDropdown.isShowAllSelected()),
 				onClick: (e) => this.branchDropdown.selectOption(prefixedRefName, e)
 			},
 			{
-				title: 'Unselect in Branches Dropdown',
+				title: localize('Unselect in Branches Dropdown'),
 				visible: visibility.unselectInBranchesDropdown && isSelectedInBranchesDropdown,
 				onClick: () => this.branchDropdown.unselectOption(prefixedRefName)
 			}
 		], [
 			{
-				title: 'Copy Branch Name to Clipboard',
+				title: localize('Copy Branch Name to Clipboard'),
 				visible: visibility.copyName,
 				onClick: () => {
 					sendMessage({ command: 'copyToClipboard', type: 'Branch Name', data: refName });
@@ -2027,57 +2027,57 @@ class GitGraphView {
 		const hash = target.hash, selector = target.ref, visibility = this.config.contextMenuActionsVisibility.stash;
 		return [[
 			{
-				title: 'Apply Stash' + ELLIPSIS,
+				title: localize('Apply Stash') + ELLIPSIS,
 				visible: visibility.apply,
 				onClick: () => {
-					dialog.showForm('Are you sure you want to apply the stash <b><i>' + escapeHtml(selector.substring(5)) + '</i></b>?', [{
+					dialog.showForm(`${localize('Are you sure you want to apply the stash')} <b><i>` + escapeHtml(selector.substring(5)) + '</i></b>?', [{
 						type: DialogInputType.Checkbox,
-						name: 'Reinstate Index',
+						name: localize('Reinstate Index'),
 						value: this.config.dialogDefaults.applyStash.reinstateIndex,
-						info: 'Attempt to reinstate the indexed changes, in addition to the working tree\'s changes.'
-					}], 'Yes, apply stash', (values) => {
-						runAction({ command: 'applyStash', repo: this.currentRepo, selector: selector, reinstateIndex: <boolean>values[0] }, 'Applying Stash');
+						info: localize('Attempt to reinstate the indexed changes, in addition to the working tree\'s changes.')
+					}], localize('Yes, apply stash'), (values) => {
+						runAction({ command: 'applyStash', repo: this.currentRepo, selector: selector, reinstateIndex: <boolean>values[0] }, localize('Applying Stash'));
 					}, target);
 				}
 			}, {
-				title: 'Create Branch from Stash' + ELLIPSIS,
+				title: localize('Create Branch from Stash') + ELLIPSIS,
 				visible: visibility.createBranch,
 				onClick: () => {
-					dialog.showRefInput('Create a branch from stash <b><i>' + escapeHtml(selector.substring(5)) + '</i></b> with the name:', '', 'Create Branch', (branchName) => {
-						runAction({ command: 'branchFromStash', repo: this.currentRepo, selector: selector, branchName: branchName }, 'Creating Branch');
+					dialog.showRefInput(`${localize('Create a branch from stash')} <b><i>` + escapeHtml(selector.substring(5)) + `</i></b> ${localize('with the name:')}`, '', localize('Create Branch'), (branchName) => {
+						runAction({ command: 'branchFromStash', repo: this.currentRepo, selector: selector, branchName: branchName }, localize('Creating Branch'));
 					}, target);
 				}
 			}, {
-				title: 'Pop Stash' + ELLIPSIS,
+				title: localize('Pop Stash') + ELLIPSIS,
 				visible: visibility.pop,
 				onClick: () => {
-					dialog.showForm('Are you sure you want to pop the stash <b><i>' + escapeHtml(selector.substring(5)) + '</i></b>?', [{
+					dialog.showForm(`${localize('Are you sure you want to pop the stash')} <b><i>` + escapeHtml(selector.substring(5)) + '</i></b>?', [{
 						type: DialogInputType.Checkbox,
-						name: 'Reinstate Index',
+						name: localize('Reinstate Index'),
 						value: this.config.dialogDefaults.popStash.reinstateIndex,
-						info: 'Attempt to reinstate the indexed changes, in addition to the working tree\'s changes.'
-					}], 'Yes, pop stash', (values) => {
-						runAction({ command: 'popStash', repo: this.currentRepo, selector: selector, reinstateIndex: <boolean>values[0] }, 'Popping Stash');
+						info: localize('Attempt to reinstate the indexed changes, in addition to the working tree\'s changes.')
+					}], localize('Yes, pop stash'), (values) => {
+						runAction({ command: 'popStash', repo: this.currentRepo, selector: selector, reinstateIndex: <boolean>values[0] }, localize('Popping Stash'));
 					}, target);
 				}
 			}, {
-				title: 'Drop Stash' + ELLIPSIS,
+				title: localize('Drop Stash') + ELLIPSIS,
 				visible: visibility.drop,
 				onClick: () => {
-					dialog.showConfirmation('Are you sure you want to drop the stash <b><i>' + escapeHtml(selector.substring(5)) + '</i></b>?', 'Yes, drop', () => {
-						runAction({ command: 'dropStash', repo: this.currentRepo, selector: selector }, 'Dropping Stash');
+					dialog.showConfirmation(`${localize('Are you sure you want to drop the stash')} <b><i>` + escapeHtml(selector.substring(5)) + '</i></b>?', localizeDropStashConfirmation(), () => {
+						runAction({ command: 'dropStash', repo: this.currentRepo, selector: selector }, localize('Dropping Stash'));
 					}, target);
 				}
 			}
 		], [
 			{
-				title: 'Copy Stash Name to Clipboard',
+				title: localize('Copy Stash Name to Clipboard'),
 				visible: visibility.copyName,
 				onClick: () => {
 					sendMessage({ command: 'copyToClipboard', type: 'Stash Name', data: selector });
 				}
 			}, {
-				title: 'Copy Stash Hash to Clipboard',
+				title: localize('Copy Stash Hash to Clipboard'),
 				visible: visibility.copyHash,
 				onClick: () => {
 					sendMessage({ command: 'copyToClipboard', type: 'Stash Hash', data: hash });
@@ -2090,34 +2090,34 @@ class GitGraphView {
 		const hash = target.hash, tagName = target.ref, visibility = this.config.contextMenuActionsVisibility.tag;
 		return [[
 			{
-				title: 'View Details',
+				title: localize('View Details'),
 				visible: visibility.viewDetails && isAnnotated,
 				onClick: () => {
-					runAction({ command: 'tagDetails', repo: this.currentRepo, tagName: tagName, commitHash: hash }, 'Retrieving Tag Details');
+					runAction({ command: 'tagDetails', repo: this.currentRepo, tagName: tagName, commitHash: hash }, localize('Retrieving Tag Details'));
 				}
 			}, {
-				title: 'Delete Tag' + ELLIPSIS,
+				title: localize('Delete Tag') + ELLIPSIS,
 				visible: visibility.delete,
 				onClick: () => {
-					let message = 'Are you sure you want to delete the tag <b><i>' + escapeHtml(tagName) + '</i></b>?';
+					let message = `${localize('Are you sure you want to delete the tag')} <b><i>` + escapeHtml(tagName) + '</i></b>?';
 					if (this.gitRemotes.length > 1) {
-						let options = [{ name: 'Don\'t delete on any remote', value: '-1' }];
+						let options = [{ name: localize('Don\'t delete on any remote'), value: '-1' }];
 						this.gitRemotes.forEach((remote, i) => options.push({ name: remote, value: i.toString() }));
-						dialog.showSelect(message + '<br>Do you also want to delete the tag on a remote:', '-1', options, 'Yes, delete', remoteIndex => {
+						dialog.showSelect(message + `<br>${localize('Do you also want to delete the tag on a remote:')}`, '-1', options, localize('Yes, delete'), remoteIndex => {
 							this.deleteTagAction(tagName, remoteIndex !== '-1' ? this.gitRemotes[parseInt(remoteIndex)] : null);
 						}, target);
 					} else if (this.gitRemotes.length === 1) {
-						dialog.showCheckbox(message, 'Also delete on remote', false, 'Yes, delete', deleteOnRemote => {
+						dialog.showCheckbox(message, localize('Also delete on remote'), false, localize('Yes, delete'), deleteOnRemote => {
 							this.deleteTagAction(tagName, deleteOnRemote ? this.gitRemotes[0] : null);
 						}, target);
 					} else {
-						dialog.showConfirmation(message, 'Yes, delete', () => {
+						dialog.showConfirmation(message, localize('Yes, delete'), () => {
 							this.deleteTagAction(tagName, null);
 						}, target);
 					}
 				}
 			}, {
-				title: 'Push Tag' + ELLIPSIS,
+				title: localize('Push Tag') + ELLIPSIS,
 				visible: visibility.push && this.gitRemotes.length > 0,
 				onClick: () => {
 					const runPushTagAction = (remotes: string[]) => {
@@ -2128,17 +2128,17 @@ class GitGraphView {
 							remotes: remotes,
 							commitHash: hash,
 							skipRemoteCheck: globalState.pushTagSkipRemoteCheck
-						}, 'Pushing Tag');
+						}, localize('Pushing Tag'));
 					};
 
 					if (this.gitRemotes.length === 1) {
-						dialog.showConfirmation('Are you sure you want to push the tag <b><i>' + escapeHtml(tagName) + '</i></b> to the remote <b><i>' + escapeHtml(this.gitRemotes[0]) + '</i></b>?', 'Yes, push', () => {
+						dialog.showConfirmation(`${localize('Are you sure you want to push the tag')} <b><i>` + escapeHtml(tagName) + `</i></b> ${localize('to the remote')} <b><i>` + escapeHtml(this.gitRemotes[0]) + '</i></b>?', localize('Yes, push'), () => {
 							runPushTagAction([this.gitRemotes[0]]);
 						}, target);
 					} else if (this.gitRemotes.length > 1) {
 						const defaults = [this.getPushRemote()];
 						const options = this.gitRemotes.map((remote) => ({ name: remote, value: remote }));
-						dialog.showMultiSelect('Are you sure you want to push the tag <b><i>' + escapeHtml(tagName) + '</i></b>? Select the remote(s) to push the tag to:', defaults, options, 'Yes, push', (remotes) => {
+						dialog.showMultiSelect(`${localize('Are you sure you want to push the tag')} <b><i>` + escapeHtml(tagName) + `</i></b>${localize('? Select the remote(s) to push the tag to:')}`, defaults, options, localize('Yes, push'), (remotes) => {
 							runPushTagAction(remotes);
 						}, target);
 					}
@@ -2146,14 +2146,14 @@ class GitGraphView {
 			}
 		], [
 			{
-				title: 'Create Archive',
+				title: localize('Create Archive'),
 				visible: visibility.createArchive,
 				onClick: () => {
-					runAction({ command: 'createArchive', repo: this.currentRepo, ref: tagName }, 'Creating Archive');
+					runAction({ command: 'createArchive', repo: this.currentRepo, ref: tagName }, localize('Creating Archive'));
 				}
 			},
 			{
-				title: 'Copy Tag Name to Clipboard',
+				title: localize('Copy Tag Name to Clipboard'),
 				visible: visibility.copyName,
 				onClick: () => {
 					sendMessage({ command: 'copyToClipboard', type: 'Tag Name', data: tagName });
@@ -2166,41 +2166,41 @@ class GitGraphView {
 		let visibility = this.config.contextMenuActionsVisibility.uncommittedChanges;
 		return [[
 			{
-				title: 'Stash uncommitted changes' + ELLIPSIS,
+				title: localize('Stash uncommitted changes') + ELLIPSIS,
 				visible: visibility.stash,
 				onClick: () => {
-					dialog.showForm('Are you sure you want to stash the <b>uncommitted changes</b>?', [
-						{ type: DialogInputType.Text, name: 'Message', default: '', placeholder: 'Optional' },
-						{ type: DialogInputType.Checkbox, name: 'Include Untracked', value: this.config.dialogDefaults.stashUncommittedChanges.includeUntracked, info: 'Include all untracked files in the stash, and then clean them from the working directory.' }
-					], 'Yes, stash', (values) => {
-						runAction({ command: 'pushStash', repo: this.currentRepo, message: <string>values[0], includeUntracked: <boolean>values[1] }, 'Stashing uncommitted changes');
+					dialog.showForm(`${localize('Are you sure you want to stash the')} <b>${localize('uncommitted changes')}</b>?`, [
+						{ type: DialogInputType.Text, name: localize('Message'), default: '', placeholder: localize('Optional') },
+						{ type: DialogInputType.Checkbox, name: localize('Include Untracked'), value: this.config.dialogDefaults.stashUncommittedChanges.includeUntracked, info: localize('Include all untracked files in the stash, and then clean them from the working directory.') }
+					], localize('Yes, stash'), (values) => {
+						runAction({ command: 'pushStash', repo: this.currentRepo, message: <string>values[0], includeUntracked: <boolean>values[1] }, localize('Stashing uncommitted changes'));
 					}, target);
 				}
 			}
 		], [
 			{
-				title: 'Reset uncommitted changes' + ELLIPSIS,
+				title: localize('Reset uncommitted changes') + ELLIPSIS,
 				visible: visibility.reset,
 				onClick: () => {
-					dialog.showSelect('Are you sure you want to reset the <b>uncommitted changes</b> to <b>HEAD</b>?', this.config.dialogDefaults.resetUncommitted.mode, [
-						{ name: 'Mixed - Keep working tree, but reset index', value: GG.GitResetMode.Mixed },
-						{ name: 'Hard - Discard all changes', value: GG.GitResetMode.Hard }
-					], 'Yes, reset', (mode) => {
-						runAction({ command: 'resetToCommit', repo: this.currentRepo, commit: 'HEAD', resetMode: <GG.GitResetMode>mode }, 'Resetting uncommitted changes');
+					dialog.showSelect(`${localize('Are you sure you want to reset the')} <b>${localize('uncommitted changes')}</b> ${localize('to')} <b>HEAD</b>?`, this.config.dialogDefaults.resetUncommitted.mode, [
+						{ name: localize('Mixed - Keep working tree, but reset index'), value: GG.GitResetMode.Mixed },
+						{ name: localize('Hard - Discard all changes'), value: GG.GitResetMode.Hard }
+					], localize('Yes, reset'), (mode) => {
+						runAction({ command: 'resetToCommit', repo: this.currentRepo, commit: 'HEAD', resetMode: <GG.GitResetMode>mode }, localize('Resetting uncommitted changes'));
 					}, target);
 				}
 			}, {
-				title: 'Clean untracked files' + ELLIPSIS,
+				title: localize('Clean untracked files') + ELLIPSIS,
 				visible: visibility.clean,
 				onClick: () => {
-					dialog.showCheckbox('Are you sure you want to clean all untracked files?', 'Clean untracked directories', true, 'Yes, clean', directories => {
-						runAction({ command: 'cleanUntrackedFiles', repo: this.currentRepo, directories: directories }, 'Cleaning untracked files');
+					dialog.showCheckbox(localize('Are you sure you want to clean all untracked files?'), localize('Clean untracked directories'), true, localize('Yes, clean'), directories => {
+						runAction({ command: 'cleanUntrackedFiles', repo: this.currentRepo, directories: directories }, localize('Cleaning untracked files'));
 					}, target);
 				}
 			}
 		], [
 			{
-				title: 'Open Source Control View',
+				title: localize('Open Source Control View'),
 				visible: visibility.openSourceControlView,
 				onClick: () => {
 					sendMessage({ command: 'viewScm' });
@@ -2225,11 +2225,11 @@ class GitGraphView {
 		}
 
 		return {
-			title: 'View Issue' + (issueLinks.length > 1 ? ELLIPSIS : ''),
+			title: localize('View Issue') + (issueLinks.length > 1 ? ELLIPSIS : ''),
 			visible: issueLinks.length > 0,
 			onClick: () => {
 				if (issueLinks.length > 1) {
-					dialog.showSelect('Select which issue you want to view for this branch:', '0', issueLinks.map((issueLink, i) => ({ name: issueLink.displayText, value: i.toString() })), 'View Issue', (value) => {
+					dialog.showSelect(localize('Select which issue you want to view for this branch:'), '0', issueLinks.map((issueLink, i) => ({ name: issueLink.displayText, value: i.toString() })), localize('View Issue'), (value) => {
 						sendMessage({ command: 'openExternalUrl', url: issueLinks[parseInt(value)].url });
 					}, target);
 				} else if (issueLinks.length === 1) {
@@ -2252,25 +2252,25 @@ class GitGraphView {
 		const mostRecentTags = mostRecentTagsIndex > -1 ? this.commits[mostRecentTagsIndex].tags.map((tag) => '"' + tag.name + '"') : [];
 
 		const inputs: DialogInput[] = [
-			{ type: DialogInputType.TextRef, name: 'Name', default: initialName, info: mostRecentTags.length > 0 ? 'The most recent tag' + (mostRecentTags.length > 1 ? 's' : '') + ' in the loaded commits ' + (mostRecentTags.length > 1 ? 'are' : 'is') + ' ' + formatCommaSeparatedList(mostRecentTags) + '.' : undefined },
-			{ type: DialogInputType.Select, name: 'Type', default: initialType === GG.TagType.Annotated ? 'annotated' : 'lightweight', options: [{ name: 'Annotated', value: 'annotated' }, { name: 'Lightweight', value: 'lightweight' }] },
-			{ type: DialogInputType.Text, name: 'Message', default: initialMessage, placeholder: 'Optional', info: 'A message can only be added to an annotated tag.' }
+			{ type: DialogInputType.TextRef, name: localize('Name'), default: initialName, info: mostRecentTags.length > 0 ? localizePlural(mostRecentTags.length, 'The most recent tag in the loaded commits is {0}.', 'The most recent tags in the loaded commits are {0}.', formatCommaSeparatedList(mostRecentTags)) : undefined },
+			{ type: DialogInputType.Select, name: localize('Type'), default: initialType === GG.TagType.Annotated ? 'annotated' : 'lightweight', options: [{ name: localize('Annotated'), value: 'annotated' }, { name: localize('Lightweight'), value: 'lightweight' }] },
+			{ type: DialogInputType.Text, name: localize('Message'), default: initialMessage, placeholder: localize('Optional'), info: localize('A message can only be added to an annotated tag.') }
 		];
 		if (this.gitRemotes.length > 1) {
-			const options = [{ name: 'Don\'t push', value: '-1' }];
+			const options = [{ name: localize('Don\'t push'), value: '-1' }];
 			this.gitRemotes.forEach((remote, i) => options.push({ name: remote, value: i.toString() }));
 			const defaultOption = initialPushToRemote !== null
 				? this.gitRemotes.indexOf(initialPushToRemote)
 				: isInitialLoad && this.config.dialogDefaults.addTag.pushToRemote
 					? this.gitRemotes.indexOf(this.getPushRemote())
 					: -1;
-			inputs.push({ type: DialogInputType.Select, name: 'Push to remote', options: options, default: defaultOption.toString(), info: 'Once this tag has been added, push it to this remote.' });
+			inputs.push({ type: DialogInputType.Select, name: localize('Push to remote'), options: options, default: defaultOption.toString(), info: localize('Once this tag has been added, push it to this remote.') });
 		} else if (this.gitRemotes.length === 1) {
 			const defaultValue = initialPushToRemote !== null || (isInitialLoad && this.config.dialogDefaults.addTag.pushToRemote);
-			inputs.push({ type: DialogInputType.Checkbox, name: 'Push to remote', value: defaultValue, info: 'Once this tag has been added, push it to the repositories remote.' });
+			inputs.push({ type: DialogInputType.Checkbox, name: localize('Push to remote'), value: defaultValue, info: localize('Once this tag has been added, push it to the repositories remote.') });
 		}
 
-		dialog.showForm('Add tag to commit <b><i>' + abbrevCommit(hash) + '</i></b>:', inputs, 'Add Tag', (values) => {
+		dialog.showForm(`${localize('Add tag to commit')} <b><i>` + abbrevCommit(hash) + '</i></b>:', inputs, localize('Add Tag'), (values) => {
 			const tagName = <string>values[0];
 			const type = <string>values[1] === 'annotated' ? GG.TagType.Annotated : GG.TagType.Lightweight;
 			const message = <string>values[2];
@@ -2291,13 +2291,13 @@ class GitGraphView {
 					pushToRemote: pushToRemote,
 					pushSkipRemoteCheck: globalState.pushTagSkipRemoteCheck,
 					force: force
-				}, 'Adding Tag');
+				}, localize('Adding Tag'));
 			};
 
 			if (this.gitTags.includes(tagName)) {
-				dialog.showTwoButtons('A tag named <b><i>' + escapeHtml(tagName) + '</i></b> already exists, do you want to replace it with this new tag?', 'Yes, replace the existing tag', () => {
+				dialog.showTwoButtons(`${localize('A tag named')} <b><i>` + escapeHtml(tagName) + `</i></b> ${localize('already exists, do you want to replace it with this new tag?')}`, localize('Yes, replace the existing tag'), () => {
 					runAddTagAction(true);
-				}, 'No, choose another tag name', () => {
+				}, localize('No, choose another tag name'), () => {
 					this.addTagAction(hash, tagName, type, message, pushToRemote, target, false);
 				}, target);
 			} else {
@@ -2308,12 +2308,12 @@ class GitGraphView {
 
 	private checkoutBranchAction(refName: string, remote: string | null, prefillName: string | null, target: DialogTarget & (CommitTarget | RefTarget)) {
 		if (remote !== null) {
-			dialog.showRefInput('Enter the name of the new branch you would like to create when checking out <b><i>' + escapeHtml(refName) + '</i></b>:', (prefillName !== null ? prefillName : (remote !== '' ? refName.substring(remote.length + 1) : refName)), 'Checkout Branch', newBranch => {
+			dialog.showRefInput(`${localize('Enter the name of the new branch you would like to create when checking out')} <b><i>` + escapeHtml(refName) + '</i></b>:', (prefillName !== null ? prefillName : (remote !== '' ? refName.substring(remote.length + 1) : refName)), localize('Checkout Branch'), newBranch => {
 				if (this.gitBranches.includes(newBranch)) {
 					const canPullFromRemote = remote !== '';
-					dialog.showTwoButtons('The name <b><i>' + escapeHtml(newBranch) + '</i></b> is already used by another branch:', 'Choose another branch name', () => {
+					dialog.showTwoButtons(`${localize('The name')} <b><i>` + escapeHtml(newBranch) + `</i></b> ${localize('is already used by another branch:')}`, localize('Choose another branch name'), () => {
 						this.checkoutBranchAction(refName, remote, newBranch, target);
-					}, 'Checkout the existing branch' + (canPullFromRemote ? ' & pull changes' : ''), () => {
+					}, localize('Checkout the existing branch') + (canPullFromRemote ? ` ${localize('& pull changes')}` : ''), () => {
 						runAction({
 							command: 'checkoutBranch',
 							repo: this.currentRepo,
@@ -2328,76 +2328,76 @@ class GitGraphView {
 									noVerify: false
 								}
 								: null
-						}, 'Checking out Branch' + (canPullFromRemote ? ' & Pulling Changes' : ''));
+						}, localize('Checking out Branch') + (canPullFromRemote ? ` ${localize('& Pulling Changes')}` : ''));
 					}, target);
 				} else {
-					runAction({ command: 'checkoutBranch', repo: this.currentRepo, branchName: newBranch, remoteBranch: refName, pullAfterwards: null }, 'Checking out Branch');
+					runAction({ command: 'checkoutBranch', repo: this.currentRepo, branchName: newBranch, remoteBranch: refName, pullAfterwards: null }, localize('Checking out Branch'));
 				}
 			}, target);
 		} else {
-			runAction({ command: 'checkoutBranch', repo: this.currentRepo, branchName: refName, remoteBranch: null, pullAfterwards: null }, 'Checking out Branch');
+			runAction({ command: 'checkoutBranch', repo: this.currentRepo, branchName: refName, remoteBranch: null, pullAfterwards: null }, localize('Checking out Branch'));
 		}
 	}
 
 	private createBranchAction(hash: string, initialName: string, initialCheckOut: boolean, target: DialogTarget & CommitTarget) {
-		dialog.showForm('Create branch at commit <b><i>' + abbrevCommit(hash) + '</i></b>:', [
-			{ type: DialogInputType.TextRef, name: 'Name', default: initialName },
-			{ type: DialogInputType.Checkbox, name: 'Check out', value: initialCheckOut }
-		], 'Create Branch', (values) => {
+		dialog.showForm(`${localize('Create branch at commit')} <b><i>` + abbrevCommit(hash) + '</i></b>:', [
+			{ type: DialogInputType.TextRef, name: localize('Name'), default: initialName },
+			{ type: DialogInputType.Checkbox, name: localize('Check out'), value: initialCheckOut }
+		], localize('Create Branch'), (values) => {
 			const branchName = <string>values[0], checkOut = <boolean>values[1];
 			if (this.gitBranches.includes(branchName)) {
-				dialog.showTwoButtons('A branch named <b><i>' + escapeHtml(branchName) + '</i></b> already exists, do you want to replace it with this new branch?', 'Yes, replace the existing branch', () => {
-					runAction({ command: 'createBranch', repo: this.currentRepo, branchName: branchName, commitHash: hash, checkout: checkOut, force: true }, 'Creating Branch');
-				}, 'No, choose another branch name', () => {
+				dialog.showTwoButtons(`${localize('A branch named')} <b><i>` + escapeHtml(branchName) + `</i></b> ${localize('already exists, do you want to replace it with this new branch?')}`, localize('Yes, replace the existing branch'), () => {
+					runAction({ command: 'createBranch', repo: this.currentRepo, branchName: branchName, commitHash: hash, checkout: checkOut, force: true }, localize('Creating Branch'));
+				}, localize('No, choose another branch name'), () => {
 					this.createBranchAction(hash, branchName, checkOut, target);
 				}, target);
 			} else {
-				runAction({ command: 'createBranch', repo: this.currentRepo, branchName: branchName, commitHash: hash, checkout: checkOut, force: false }, 'Creating Branch');
+				runAction({ command: 'createBranch', repo: this.currentRepo, branchName: branchName, commitHash: hash, checkout: checkOut, force: false }, localize('Creating Branch'));
 			}
 		}, target);
 	}
 
 	private deleteTagAction(refName: string, deleteOnRemote: string | null) {
-		runAction({ command: 'deleteTag', repo: this.currentRepo, tagName: refName, deleteOnRemote: deleteOnRemote }, 'Deleting Tag');
+		runAction({ command: 'deleteTag', repo: this.currentRepo, tagName: refName, deleteOnRemote: deleteOnRemote }, localize('Deleting Tag'));
 	}
 
 	private fetchFromRemotesAction() {
-		runAction({ command: 'fetch', repo: this.currentRepo, name: null, prune: this.config.fetchAndPrune, pruneTags: this.config.fetchAndPruneTags }, 'Fetching from Remote(s)');
+		runAction({ command: 'fetch', repo: this.currentRepo, name: null, prune: this.config.fetchAndPrune, pruneTags: this.config.fetchAndPruneTags }, localize('Fetching from Remote(s)'));
 	}
 
 	private mergeAction(obj: string, name: string, actionOn: GG.MergeActionOn, target: DialogTarget & (CommitTarget | RefTarget)) {
-		dialog.showForm('Are you sure you want to merge ' + actionOn.toLowerCase() + ' <b><i>' + escapeHtml(name) + '</i></b> into ' + (this.gitBranchHead !== null ? '<b><i>' + escapeHtml(this.gitBranchHead) + '</i></b> (the current branch)' : 'the current branch') + '?', [
-			{ type: DialogInputType.Checkbox, name: 'Create a new commit even if fast-forward is possible', value: this.config.dialogDefaults.merge.noFastForward },
-			{ type: DialogInputType.Checkbox, name: 'Allow unrelated histories', value: this.config.dialogDefaults.merge.allowUnrelatedHistories, info: 'Allow merging branches from two completely different repositories or branches.' },
-			{ type: DialogInputType.Checkbox, name: 'Squash Commits', value: this.config.dialogDefaults.merge.squash, info: 'Create a single commit on the current branch whose effect is the same as merging this ' + actionOn.toLowerCase() + '.' },
-			{ type: DialogInputType.Checkbox, name: 'No Verify', value: false, info: 'Skip Git hooks when creating the squash commit. Only applies when "Squash Commits" is enabled.' },
-			{ type: DialogInputType.Checkbox, name: 'No Commit', value: this.config.dialogDefaults.merge.noCommit, info: 'The changes of the merge will be staged but not committed, so that you can review and/or modify the merge result before committing.' }
-		], 'Yes, merge', (values) => {
-			runAction({ command: 'merge', repo: this.currentRepo, obj: obj, actionOn: actionOn, createNewCommit: <boolean>values[0], allowUnrelatedHistories: <boolean>values[1], squash: <boolean>values[2], noVerify: <boolean>values[3], noCommit: <boolean>values[4] }, 'Merging ' + actionOn);
+		dialog.showForm(`${localize('Are you sure you want to merge')} ` + localize(actionOn).toLowerCase() + ' <b><i>' + escapeHtml(name) + `</i></b> ${localize('into')} ` + (this.gitBranchHead !== null ? '<b><i>' + escapeHtml(this.gitBranchHead) + `</i></b> ${localize('(the current branch)')}` : localize('the current branch')) + '?', [
+			{ type: DialogInputType.Checkbox, name: localize('Create a new commit even if fast-forward is possible'), value: this.config.dialogDefaults.merge.noFastForward },
+			{ type: DialogInputType.Checkbox, name: localize('Allow unrelated histories'), value: this.config.dialogDefaults.merge.allowUnrelatedHistories, info: localize('Allow merging branches from two completely different repositories or branches.') },
+			{ type: DialogInputType.Checkbox, name: localize('Squash Commits'), value: this.config.dialogDefaults.merge.squash, info: `${localize('Create a single commit on the current branch whose effect is the same as merging this')} ` + localize(actionOn).toLowerCase() + '.' },
+			{ type: DialogInputType.Checkbox, name: localize('No Verify'), value: false, info: localize('Skip Git hooks when creating the squash commit. Only applies when "Squash Commits" is enabled.') },
+			{ type: DialogInputType.Checkbox, name: localize('No Commit'), value: this.config.dialogDefaults.merge.noCommit, info: localize('The changes of the merge will be staged but not committed, so that you can review and/or modify the merge result before committing.') }
+		], localize('Yes, merge'), (values) => {
+			runAction({ command: 'merge', repo: this.currentRepo, obj: obj, actionOn: actionOn, createNewCommit: <boolean>values[0], allowUnrelatedHistories: <boolean>values[1], squash: <boolean>values[2], noVerify: <boolean>values[3], noCommit: <boolean>values[4] }, `${localize('Merging')} ` + localize(actionOn));
 		}, target);
 	}
 
 	private rebaseAction(obj: string, name: string, actionOn: GG.RebaseActionOn, target: DialogTarget & (CommitTarget | RefTarget)) {
-		dialog.showForm('Are you sure you want to rebase ' + (this.gitBranchHead !== null ? '<b><i>' + escapeHtml(this.gitBranchHead) + '</i></b> (the current branch)' : 'the current branch') + ' on ' + actionOn.toLowerCase() + ' <b><i>' + escapeHtml(name) + '</i></b>?', [
+		dialog.showForm(`${localize('Are you sure you want to rebase')} ` + (this.gitBranchHead !== null ? '<b><i>' + escapeHtml(this.gitBranchHead) + `</i></b> ${localize('(the current branch)')}` : localize('the current branch')) + ` ${localize('on')} ` + localize(actionOn).toLowerCase() + ' <b><i>' + escapeHtml(name) + '</i></b>?', [
 			{
-				type: DialogInputType.Radio, name: 'Rebase Mode', options: [
-					{ name: 'Rebase', value: 'standard' },
-					{ name: 'Interactive Rebase (Todo Editor)', value: 'interactive-extension' },
-					{ name: 'Interactive Rebase (New Terminal)', value: 'interactive-terminal' }
+				type: DialogInputType.Radio, name: localize('Rebase Mode'), options: [
+					{ name: localize('Rebase'), value: 'standard' },
+					{ name: localize('Interactive Rebase (Todo Editor)'), value: 'interactive-extension' },
+					{ name: localize('Interactive Rebase (New Terminal)'), value: 'interactive-terminal' }
 				], default: this.config.dialogDefaults.rebase.interactive ? 'interactive-extension' : 'standard'
 			},
-			{ type: DialogInputType.Checkbox, name: 'Ignore Date', value: this.config.dialogDefaults.rebase.ignoreDate, info: 'Only applicable to a non-interactive rebase.' },
-			{ type: DialogInputType.Checkbox, name: 'Signed-off-by', value: false, info: 'Add Signed-off-by trailer to rebased commits (--signoff).' }
-		], 'Yes, rebase', (values) => {
+			{ type: DialogInputType.Checkbox, name: localize('Ignore Date'), value: this.config.dialogDefaults.rebase.ignoreDate, info: localize('Only applicable to a non-interactive rebase.') },
+			{ type: DialogInputType.Checkbox, name: 'Signed-off-by', value: false, info: localize('Add Signed-off-by trailer to rebased commits (--signoff).') }
+		], localize('Yes, rebase'), (values) => {
 			const mode = <string>values[0];
 			const signoff = <boolean>values[2];
 			if (mode === 'interactive-extension') {
 				this.pendingRebaseTodo = { repo: this.currentRepo, obj: obj, actionOn: actionOn, signoff: signoff };
-				dialog.showActionRunning('Loading Rebase Todo List');
+				dialog.showActionRunning(localize('Loading Rebase Todo List'));
 				sendMessage({ command: 'getRebaseTodoList', repo: this.currentRepo, obj: obj, actionOn: actionOn });
 			} else {
 				const interactive = mode === 'interactive-terminal';
-				runAction({ command: 'rebase', repo: this.currentRepo, obj: obj, actionOn: actionOn, ignoreDate: <boolean>values[1], interactive: interactive, signoff: signoff }, interactive ? 'Launching Interactive Rebase' : 'Rebasing on ' + actionOn);
+				runAction({ command: 'rebase', repo: this.currentRepo, obj: obj, actionOn: actionOn, ignoreDate: <boolean>values[1], interactive: interactive, signoff: signoff }, interactive ? localize('Launching Interactive Rebase') : `${localize('Rebasing on')} ` + localize(actionOn));
 			}
 		}, target);
 	}
@@ -2407,17 +2407,17 @@ class GitGraphView {
 		const ctx = this.pendingRebaseTodo;
 
 		if (items.length === 0) {
-			dialog.showError('Nothing to rebase', 'There are no commits in the rebase range.', null, null);
+			dialog.showError(localize('Nothing to rebase'), localize('There are no commits in the rebase range.'), null, null);
 			this.pendingRebaseTodo = null;
 			return;
 		}
 
-		let html = '<b>Interactive Rebase Todo</b><br><br>';
+		let html = `<b>${localize('Interactive Rebase Todo')}</b><br><br>`;
 		html += '<table class="rebaseTodoEditor"><tbody>';
 		for (let i = 0; i < items.length; i++) {
 			const item = items[i];
 			html += '<tr data-index="' + i + '" data-hash="' + escapeHtml(item.hash) + '" data-action="pick">'
-				+ '<td class="dragHandle" title="Drag to reorder">&#x2630;</td>'
+				+ `<td class="dragHandle" title="${localize('Drag to reorder')}">&#x2630;</td>`
 				+ '<td class="todoHash">' + escapeHtml(item.hash) + '</td>'
 				+ '<td class="todoAction"><select>'
 				+ '<option value="pick" selected>pick</option>'
@@ -2440,7 +2440,7 @@ class GitGraphView {
 			}
 		};
 
-		dialog.showCustom(html, 'Rebase', () => {
+		dialog.showCustom(html, localize('Rebase'), () => {
 			const actionBtn = document.getElementById('dialogAction');
 			if (actionBtn && actionBtn.classList.contains('disabled')) return;
 			const rows = document.querySelectorAll('.rebaseTodoEditor tbody tr');
@@ -2453,7 +2453,7 @@ class GitGraphView {
 			sendMessage({ command: 'rebaseInteractive', repo: ctx.repo, obj: ctx.obj, actionOn: ctx.actionOn, entries: entries, signoff: ctx.signoff });
 			dialog.close();
 			cleanup();
-		}, 'Cancel', () => {
+		}, localize('Cancel'), () => {
 			dialog.close();
 		}, cleanup);
 
@@ -2563,7 +2563,7 @@ class GitGraphView {
 		if (actionBtn) {
 			if (hasError) {
 				actionBtn.classList.add('disabled');
-				actionBtn.title = 'squash/fixup cannot be the first action — needs a preceding pick/reword/edit';
+				actionBtn.title = localize('squash/fixup cannot be the first action — needs a preceding pick/reword/edit');
 			} else {
 				actionBtn.classList.remove('disabled');
 				actionBtn.title = '';
@@ -2733,19 +2733,19 @@ class GitGraphView {
 			contextMenu.show([
 				[
 					{
-						title: 'Date',
+						title: localize('Date'),
 						visible: true,
 						checked: columnWidths[2] !== COLUMN_HIDDEN,
 						onClick: () => toggleColumnState(2, 128)
 					},
 					{
-						title: 'Author',
+						title: localize('Author'),
 						visible: true,
 						checked: columnWidths[3] !== COLUMN_HIDDEN,
 						onClick: () => toggleColumnState(3, 128)
 					},
 					{
-						title: 'Commit',
+						title: localize('Commit'),
 						visible: true,
 						checked: columnWidths[4] !== COLUMN_HIDDEN,
 						onClick: () => toggleColumnState(4, 80)
@@ -2753,19 +2753,19 @@ class GitGraphView {
 				],
 				[
 					{
-						title: 'Commit Timestamp Order',
+						title: localize('Commit Timestamp Order'),
 						visible: true,
 						checked: commitOrdering === GG.CommitOrdering.Date,
 						onClick: () => changeCommitOrdering(GG.RepoCommitOrdering.Date)
 					},
 					{
-						title: 'Author Timestamp Order',
+						title: localize('Author Timestamp Order'),
 						visible: true,
 						checked: commitOrdering === GG.CommitOrdering.AuthorDate,
 						onClick: () => changeCommitOrdering(GG.RepoCommitOrdering.AuthorDate)
 					},
 					{
-						title: 'Topological Order',
+						title: localize('Topological Order'),
 						visible: true,
 						checked: commitOrdering === GG.CommitOrdering.Topological,
 						onClick: () => changeCommitOrdering(GG.RepoCommitOrdering.Topological)
@@ -2843,7 +2843,7 @@ class GitGraphView {
 	}
 
 	private loadMoreCommits() {
-		this.footerElem.innerHTML = '<h2 id="loadingHeader">' + SVG_ICONS.loading + 'Loading ...</h2>';
+		this.footerElem.innerHTML = '<h2 id="loadingHeader">' + SVG_ICONS.loading + `${localize('Loading ...')}</h2>`;
 		this.maxCommits += this.config.loadMoreCommits;
 		this.saveState();
 		this.requestLoadRepoInfoAndCommits(false, true);
@@ -3099,19 +3099,19 @@ class GitGraphView {
 				contextMenu.show([
 					[
 						{
-							title: 'Open URL',
+							title: localize('Open URL'),
 							visible: isExternalUrl,
 							onClick: () => {
 								sendMessage({ command: 'openExternalUrl', url: (<HTMLAnchorElement>eventTarget).href });
 							}
 						},
 						{
-							title: 'Follow Internal Link',
+							title: localize('Follow Internal Link'),
 							visible: isInternalUrl,
 							onClick: () => followInternalLink(e)
 						},
 						{
-							title: 'Copy URL to Clipboard',
+							title: localize('Copy URL to Clipboard'),
 							visible: isExternalUrl,
 							onClick: () => {
 								sendMessage({ command: 'copyToClipboard', type: 'External URL', data: (<HTMLAnchorElement>eventTarget).href });
@@ -3542,7 +3542,7 @@ class GitGraphView {
 		}
 
 		if (expandedCommit.loading) {
-			html += '<div id="cdvFiles"></div><div id="cdvLoading">' + SVG_ICONS.loading + ' Loading ' + (expandedCommit.compareWithHash === null ? expandedCommit.commitHash !== UNCOMMITTED ? 'Commit Details' : 'Uncommitted Changes' : 'Commit Comparison') + ' ...</div>';
+			html += '<div id="cdvFiles"></div><div id="cdvLoading">' + SVG_ICONS.loading + ` ${localize('Loading')} ` + (expandedCommit.compareWithHash === null ? expandedCommit.commitHash !== UNCOMMITTED ? localize('Commit Details') : localize('Uncommitted Changes') : localize('Commit Comparison')) + ' ...</div>';
 		} else {
 			html += '<div id="cdvSummary">';
 			if (expandedCommit.compareWithHash === null) {
@@ -3564,29 +3564,29 @@ class GitGraphView {
 								? '<span class="' + CLASS_INTERNAL_URL + '" data-type="commit" data-value="' + escapedParent + '" tabindex="-1">' + escapedParent + '</span>'
 								: escapedParent;
 						}).join(', ')
-						: 'None';
+						: localize('None');
 					html += '<span class="cdvSummaryTop' + (expandedCommit.avatar !== null ? ' withAvatar' : '') + '"><span class="cdvSummaryTopRow"><span class="cdvSummaryKeyValues">'
-						+ '<b>Commit: </b>' + escapeHtml(commitDetails.hash) + '<br>'
-						+ '<b>Parents: </b>' + parents + '<br>'
-						+ '<b>Author: </b>' + escapeHtml(commitDetails.author) + (commitDetails.authorEmail !== '' ? ' &lt;<a class="' + CLASS_EXTERNAL_URL + '" href="mailto:' + escapeHtml(commitDetails.authorEmail) + '" tabindex="-1">' + escapeHtml(commitDetails.authorEmail) + '</a>&gt;' : '') + '<br>'
-						+ (commitDetails.authorDate !== commitDetails.committerDate ? '<b>Author Date: </b>' + formatLongDate(commitDetails.authorDate) + '<br>' : '')
-						+ '<b>Committer: </b>' + escapeHtml(commitDetails.committer) + (commitDetails.committerEmail !== '' ? ' &lt;<a class="' + CLASS_EXTERNAL_URL + '" href="mailto:' + escapeHtml(commitDetails.committerEmail) + '" tabindex="-1">' + escapeHtml(commitDetails.committerEmail) + '</a>&gt;' : '') + (commitDetails.signature !== null ? generateSignatureHtml(commitDetails.signature) : '') + '<br>'
-						+ '<b>' + (commitDetails.authorDate !== commitDetails.committerDate ? 'Committer ' : '') + 'Date: </b>' + formatLongDate(commitDetails.committerDate)
+						+ `<b>${localize('Commit:')} </b>` + escapeHtml(commitDetails.hash) + '<br>'
+						+ `<b>${localize('Parents:')} </b>` + parents + '<br>'
+						+ `<b>${localize('Author:')} </b>` + escapeHtml(commitDetails.author) + (commitDetails.authorEmail !== '' ? ' &lt;<a class="' + CLASS_EXTERNAL_URL + '" href="mailto:' + escapeHtml(commitDetails.authorEmail) + '" tabindex="-1">' + escapeHtml(commitDetails.authorEmail) + '</a>&gt;' : '') + '<br>'
+						+ (commitDetails.authorDate !== commitDetails.committerDate ? `<b>${localize('Author Date:')} </b>` + formatLongDate(commitDetails.authorDate) + '<br>' : '')
+						+ `<b>${localize('Committer:')} </b>` + escapeHtml(commitDetails.committer) + (commitDetails.committerEmail !== '' ? ' &lt;<a class="' + CLASS_EXTERNAL_URL + '" href="mailto:' + escapeHtml(commitDetails.committerEmail) + '" tabindex="-1">' + escapeHtml(commitDetails.committerEmail) + '</a>&gt;' : '') + (commitDetails.signature !== null ? generateSignatureHtml(commitDetails.signature) : '') + '<br>'
+						+ '<b>' + (commitDetails.authorDate !== commitDetails.committerDate ? `${localize('Committer')} ` : '') + `${localize('Date:')} </b>` + formatLongDate(commitDetails.committerDate)
 						+ '</span>'
 						+ (expandedCommit.avatar !== null ? '<span class="cdvSummaryAvatar"><img src="' + expandedCommit.avatar + '"></span>' : '')
 						+ '</span></span><br><br>' + textFormatter.format(commitDetails.body);
 				} else {
-					html += 'Displaying all uncommitted changes.';
+					html += localize('Displaying all uncommitted changes.');
 				}
 			} else {
 				// Commit comparison should be shown
-				html += 'Displaying all changes from <b>' + commitOrder.from + '</b> to <b>' + (commitOrder.to !== UNCOMMITTED ? commitOrder.to : 'Uncommitted Changes') + '</b>.';
+				html += `${localize('Displaying all changes from')} <b>` + commitOrder.from + `</b> ${localize('to')} <b>` + (commitOrder.to !== UNCOMMITTED ? commitOrder.to : localize('Uncommitted Changes')) + '</b>.';
 			}
 			html += '</div><div id="cdvFiles">' + (!isDocked ? '<div id="cdvSummaryToggleBtn">' + SVG_ICONS.collapse + '</div>' : '') + '<div id="cdvFilesViewWrapper"><div id="cdvFilesView">' + generateFileViewHtml(expandedCommit.fileTree!, expandedCommit.fileChanges!, expandedCommit.lastViewedFile, expandedCommit.contextMenuOpen.fileView, this.getFileViewType(), commitOrder.to === UNCOMMITTED) + '</div></div></div><div id="cdvDivider"></div>';
 		}
-		html += '</div><div id="cdvControls"><div id="cdvClose" class="cdvControlBtn" title="Close">' + SVG_ICONS.close + '</div>' +
+		html += `</div><div id="cdvControls"><div id="cdvClose" class="cdvControlBtn" title="${localize('Close')}">` + SVG_ICONS.close + '</div>' +
 			(codeReviewPossible ? '<div id="cdvCodeReview" class="cdvControlBtn">' + SVG_ICONS.review + '</div>' : '') +
-			(!expandedCommit.loading ? '<div id="cdvFileViewTypeList" class="cdvControlBtn cdvFileViewTypeBtn" title="File List View">' + SVG_ICONS.fileList + '</div><div id="cdvFileViewTypeTree" class="cdvControlBtn cdvFileViewTypeBtn" title="File Tree View">' + SVG_ICONS.fileTree + '</div><div id="cdvCollapse" class="cdvControlBtn cdvFolderBtn" title="Collapse/Expand Folders">' + SVG_ICONS.collapseAll + '</div><div id="cdvExpand" class="cdvControlBtn cdvFolderBtn" title="Expand Folders">' + SVG_ICONS.expandAll + '</div>' : '') +
+			(!expandedCommit.loading ? `<div id="cdvFileViewTypeList" class="cdvControlBtn cdvFileViewTypeBtn" title="${localize('File List View')}">` + SVG_ICONS.fileList + `</div><div id="cdvFileViewTypeTree" class="cdvControlBtn cdvFileViewTypeBtn" title="${localize('File Tree View')}">` + SVG_ICONS.fileTree + `</div><div id="cdvCollapse" class="cdvControlBtn cdvFolderBtn" title="${localize('Collapse/Expand Folders')}">` + SVG_ICONS.collapseAll + `</div><div id="cdvExpand" class="cdvControlBtn cdvFolderBtn" title="${localize('Expand Folders')}">` + SVG_ICONS.expandAll + '</div>' : '') +
 			(externalDiffPossible ? '<div id="cdvExternalDiff" class="cdvControlBtn">' + SVG_ICONS.linkExternal + '</div>' : '') +
 			'</div><div class="cdvHeightResize"></div>';
 
@@ -3716,7 +3716,7 @@ class GitGraphView {
 						fromHash: commitOrder.from,
 						toHash: commitOrder.to,
 						isGui: this.gitConfig.guiDiffTool !== null
-					}, 'Opening External Directory Diff');
+					}, localize('Opening External Directory Diff'));
 				});
 			}
 		}
@@ -3858,7 +3858,7 @@ class GitGraphView {
 			if (lastViewedElem !== null) lastViewedElem.remove();
 			lastViewedElem = document.createElement('span');
 			lastViewedElem.id = 'cdvLastFileViewed';
-			lastViewedElem.title = 'Last File Viewed';
+			lastViewedElem.title = localize('Last File Viewed');
 			lastViewedElem.innerHTML = SVG_ICONS.eyeOpen;
 			insertBeforeFirstChildWithClass(lastViewedElem, fileElem, 'fileTreeFileAction');
 		}
@@ -4018,8 +4018,8 @@ class GitGraphView {
 			if (expandedCommit === null) return;
 
 			const commitHash = getCommitHashForFile(file, expandedCommit);
-			dialog.showConfirmation('Are you sure you want to reset <b><i>' + escapeHtml(file.newFilePath) + '</i></b> to it\'s state at commit <b><i>' + abbrevCommit(commitHash) + '</i></b>? Any uncommitted changes made to this file will be overwritten.', 'Yes, reset file', () => {
-				runAction({ command: 'resetFileToRevision', repo: this.currentRepo, commitHash: commitHash, filePath: file.newFilePath }, 'Resetting file');
+			dialog.showConfirmation(`${localize('Are you sure you want to reset')} <b><i>` + escapeHtml(file.newFilePath) + `</i></b> ${localize('to it\'s state at commit')} <b><i>` + abbrevCommit(commitHash) + `</i></b>${localize('? Any uncommitted changes made to this file will be overwritten.')}`, localize('Yes, reset file'), () => {
+				runAction({ command: 'resetFileToRevision', repo: this.currentRepo, commitHash: commitHash, filePath: file.newFilePath }, localize('Resetting file'));
 			}, {
 				type: TargetType.CommitDetailsView,
 				hash: commitHash,
@@ -4132,60 +4132,60 @@ class GitGraphView {
 			contextMenu.show([
 				[
 					{
-						title: 'View File History',
+						title: localize('View File History'),
 						visible: file.type !== GG.GitFileStatus.Untracked,
 						onClick: () => {
 							this.findWidget.close();
 							this.historyWidget.fileHistory(file.newFilePath, isUncommitted ? 'HEAD' : getCommitHashForFile(file, expandedCommit));
 						}
 					}, {
-						title: 'View Diff',
+						title: localize('View Diff'),
 						visible: visibility.viewDiff && diffPossible,
 						onClick: () => triggerViewFileDiff(file, fileElem)
 					},
 					{
-						title: 'View File at this Revision',
+						title: localize('View File at this Revision'),
 						visible: visibility.viewFileAtThisRevision && fileExistsAtThisRevisionAndDiffPossible,
 						onClick: () => triggerViewFileAtRevision(file, fileElem)
 					},
 					{
-						title: 'View Diff with Working File',
+						title: localize('View Diff with Working File'),
 						visible: visibility.viewDiffWithWorkingFile && fileExistsAtThisRevisionAndDiffPossible,
 						onClick: () => triggerViewFileDiffWithWorkingFile(file, fileElem)
 					},
 					{
-						title: 'Open File',
+						title: localize('Open File'),
 						visible: visibility.openFile && file.type !== GG.GitFileStatus.Deleted,
 						onClick: () => triggerOpenFile(file, fileElem)
 					}
 				],
 				[
 					{
-						title: 'Mark as Reviewed',
+						title: localize('Mark as Reviewed'),
 						visible: visibility.markAsReviewed && codeReviewInProgressAndNotReviewed,
 						onClick: () => this.cdvUpdateFileState(file, fileElem, true, false)
 					},
 					{
-						title: 'Mark as Not Reviewed',
+						title: localize('Mark as Not Reviewed'),
 						visible: visibility.markAsNotReviewed && expandedCommit.codeReview !== null && !codeReviewInProgressAndNotReviewed,
 						onClick: () => this.cdvUpdateFileState(file, fileElem, false, false)
 					}
 				],
 				[
 					{
-						title: 'Reset File to this Revision' + ELLIPSIS,
+						title: localize('Reset File to this Revision') + ELLIPSIS,
 						visible: visibility.resetFileToThisRevision && fileExistsAtThisRevision && expandedCommit.compareWithHash === null,
 						onClick: () => triggerResetFileToRevision(file, fileElem)
 					}
 				],
 				[
 					{
-						title: 'Copy Absolute File Path to Clipboard',
+						title: localize('Copy Absolute File Path to Clipboard'),
 						visible: visibility.copyAbsoluteFilePath,
 						onClick: () => triggerCopyFilePath(file, true)
 					},
 					{
-						title: 'Copy Relative File Path to Clipboard',
+						title: localize('Copy Relative File Path to Clipboard'),
 						visible: visibility.copyRelativeFilePath,
 						onClick: () => triggerCopyFilePath(file, false)
 					}
@@ -4227,7 +4227,7 @@ class GitGraphView {
 				? this.gitConfig.guiDiffTool
 				: this.gitConfig.diffTool
 			: null;
-		externalDiffBtnElem.title = 'Open External Directory Diff' + (toolName !== null ? ' with "' + toolName + '"' : '');
+		externalDiffBtnElem.title = localize('Open External Directory Diff') + (toolName !== null ? ' with "' + toolName + '"' : '');
 	}
 
 	private static closeCdvContextMenuIfOpen(expandedCommit: ExpandedCommit) {
@@ -4269,7 +4269,7 @@ class GitGraphView {
 
 		let active = this.expandedCommit.codeReview !== null;
 		alterClass(btnElem, CLASS_ACTIVE, active);
-		btnElem.title = (active ? 'End' : 'Start') + ' Code Review';
+		btnElem.title = (active ? localize('End') : localize('Start')) + ` ${localize('Code Review')}`;
 	}
 }
 
@@ -4288,6 +4288,8 @@ window.addEventListener('load', () => {
 	const viewElem = document.getElementById('view');
 	if (viewElem === null) return;
 
+	// A non-retained Webview can be recreated without a close event from the previous dialog.
+	sendMessage({ command: 'dialogState', open: false });
 	const gitGraph = new GitGraphView(viewElem, VSCODE_API.getState());
 	const imageResizer = new ImageResizer();
 
@@ -4296,40 +4298,40 @@ window.addEventListener('load', () => {
 		const msg: GG.ResponseMessage = event.data;
 		switch (msg.command) {
 			case 'addRemote':
-				refreshOrDisplayError(msg.error, 'Unable to Add Remote', true);
+				refreshOrDisplayError(msg.error, localize('Unable to Add Remote'), true);
 				break;
 			case 'addTag':
 				if (msg.pushToRemote !== null && msg.errors.length === 2 && msg.errors[0] === null && isExtensionErrorInfo(msg.errors[1], GG.ErrorInfoExtensionPrefix.PushTagCommitNotOnRemote)) {
 					gitGraph.refresh(false);
 					handleResponsePushTagCommitNotOnRemote(msg.repo, msg.tagName, [msg.pushToRemote], msg.commitHash, msg.errors[1]!);
 				} else {
-					refreshAndDisplayErrors(msg.errors, 'Unable to Add Tag');
+					refreshAndDisplayErrors(msg.errors, localize('Unable to Add Tag'));
 				}
 				break;
 			case 'applyStash':
-				refreshOrDisplayError(msg.error, 'Unable to Apply Stash');
+				refreshOrDisplayError(msg.error, localize('Unable to Apply Stash'));
 				break;
 			case 'branchFromStash':
-				refreshOrDisplayError(msg.error, 'Unable to Create Branch from Stash');
+				refreshOrDisplayError(msg.error, localize('Unable to Create Branch from Stash'));
 				break;
 			case 'checkoutBranch':
-				refreshAndDisplayErrors(msg.errors, 'Unable to Checkout Branch' + (msg.pullAfterwards !== null ? ' & Pull Changes' : ''));
+				refreshAndDisplayErrors(msg.errors, localize('Unable to Checkout Branch') + (msg.pullAfterwards !== null ? localize(' & Pull Changes') : ''));
 				break;
 			case 'checkoutCommit':
-				refreshOrDisplayError(msg.error, 'Unable to Checkout Commit');
+				refreshOrDisplayError(msg.error, localize('Unable to Checkout Commit'));
 				break;
 			case 'cherrypickCommit':
-				refreshAndDisplayErrors(msg.errors, 'Unable to Cherry Pick Commit');
+				refreshAndDisplayErrors(msg.errors, localize('Unable to Cherry Pick Commit'));
 				break;
 			case 'cleanUntrackedFiles':
-				refreshOrDisplayError(msg.error, 'Unable to Clean Untracked Files');
+				refreshOrDisplayError(msg.error, localize('Unable to Clean Untracked Files'));
 				break;
 			case 'commitDetails':
 				if (msg.commitDetails !== null) {
 					gitGraph.showCommitDetails(msg.commitDetails, gitGraph.createFileTree(msg.commitDetails.fileChanges, msg.codeReview), msg.avatar, msg.codeReview, msg.codeReview !== null ? msg.codeReview.lastViewedFile : null, msg.refresh);
 				} else {
 					gitGraph.closeCommitDetails(true);
-					dialog.showError('Unable to load Commit Details', msg.error, null, null);
+					dialog.showError(localize('Unable to load Commit Details'), msg.error, null, null);
 				}
 				break;
 			case 'compareCommits':
@@ -4337,23 +4339,23 @@ window.addEventListener('load', () => {
 					gitGraph.showCommitComparison(msg.commitHash, msg.compareWithHash, msg.fileChanges, gitGraph.createFileTree(msg.fileChanges, msg.codeReview), msg.codeReview, msg.codeReview !== null ? msg.codeReview.lastViewedFile : null, msg.refresh);
 				} else {
 					gitGraph.closeCommitComparison(true);
-					dialog.showError('Unable to load Commit Comparison', msg.error, null, null);
+					dialog.showError(localize('Unable to load Commit Comparison'), msg.error, null, null);
 				}
 				break;
 			case 'copyFilePath':
-				finishOrDisplayError(msg.error, 'Unable to Copy File Path to Clipboard');
+				finishOrDisplayError(msg.error, localize('Unable to Copy File Path to Clipboard'));
 				break;
 			case 'copyToClipboard':
-				finishOrDisplayError(msg.error, 'Unable to Copy ' + msg.type + ' to Clipboard');
+				finishOrDisplayError(msg.error, localize('Unable to Copy {0} to Clipboard', clipboardItemName(msg.type)));
 				break;
 			case 'createArchive':
-				finishOrDisplayError(msg.error, 'Unable to Create Archive', true);
+				finishOrDisplayError(msg.error, localize('Unable to Create Archive'), true);
 				break;
 			case 'createBranch':
-				refreshAndDisplayErrors(msg.errors, 'Unable to Create Branch');
+				refreshAndDisplayErrors(msg.errors, localize('Unable to Create Branch'));
 				break;
 			case 'createPullRequest':
-				finishOrDisplayErrors(msg.errors, 'Unable to Create Pull Request', () => {
+				finishOrDisplayErrors(msg.errors, localize('Unable to Create Pull Request'), () => {
 					if (msg.push) {
 						gitGraph.refresh(false);
 					}
@@ -4363,40 +4365,40 @@ window.addEventListener('load', () => {
 				handleResponseDeleteBranch(msg);
 				break;
 			case 'deleteRemote':
-				refreshOrDisplayError(msg.error, 'Unable to Delete Remote', true);
+				refreshOrDisplayError(msg.error, localize('Unable to Delete Remote'), true);
 				break;
 			case 'deleteRemoteBranch':
-				refreshOrDisplayError(msg.error, 'Unable to Delete Remote Branch');
+				refreshOrDisplayError(msg.error, localize('Unable to Delete Remote Branch'));
 				break;
 			case 'deleteTag':
-				refreshOrDisplayError(msg.error, 'Unable to Delete Tag');
+				refreshOrDisplayError(msg.error, localize('Unable to Delete Tag'));
 				break;
 			case 'deleteUserDetails':
-				finishOrDisplayErrors(msg.errors, 'Unable to Remove Git User Details', () => gitGraph.requestLoadConfig(), true);
+				finishOrDisplayErrors(msg.errors, localize('Unable to Remove Git User Details'), () => gitGraph.requestLoadConfig(), true);
 				break;
 			case 'dropCommit':
-				refreshOrDisplayError(msg.error, 'Unable to Drop Commit');
+				refreshOrDisplayError(msg.error, localize('Unable to Drop Commit'));
 				break;
 			case 'dropCommits':
-				refreshOrDisplayError(msg.error, 'Unable to Drop Commits');
+				refreshOrDisplayError(msg.error, localize('Unable to Drop Commits'));
 				break;
 			case 'editCommitMessage':
-				refreshOrDisplayError(msg.error, 'Unable to Edit Commit Message');
+				refreshOrDisplayError(msg.error, localize('Unable to Edit Commit Message'));
 				break;
 			case 'dropStash':
-				refreshOrDisplayError(msg.error, 'Unable to Drop Stash');
+				refreshOrDisplayError(msg.error, localize('Unable to Drop Stash'));
 				break;
 			case 'editRemote':
-				refreshOrDisplayError(msg.error, 'Unable to Save Changes to Remote', true);
+				refreshOrDisplayError(msg.error, localize('Unable to Save Changes to Remote'), true);
 				break;
 			case 'editUserDetails':
-				finishOrDisplayErrors(msg.errors, 'Unable to Save Git User Details', () => gitGraph.requestLoadConfig(), true);
+				finishOrDisplayErrors(msg.errors, localize('Unable to Save Git User Details'), () => gitGraph.requestLoadConfig(), true);
 				break;
 			case 'exportRepoConfig':
-				refreshOrDisplayError(msg.error, 'Unable to Export Repository Configuration');
+				refreshOrDisplayError(msg.error, localize('Unable to Export Repository Configuration'));
 				break;
 			case 'fetch':
-				refreshOrDisplayError(msg.error, 'Unable to Fetch from Remote(s)');
+				refreshOrDisplayError(msg.error, localize('Unable to Fetch from Remote(s)'));
 				break;
 			case 'fetchAvatar':
 				imageResizer.resize(msg.image, (resizedImage) => {
@@ -4404,7 +4406,7 @@ window.addEventListener('load', () => {
 				});
 				break;
 			case 'fetchIntoLocalBranch':
-				refreshOrDisplayError(msg.error, 'Unable to Fetch into Local Branch');
+				refreshOrDisplayError(msg.error, localize('Unable to Fetch into Local Branch'));
 				break;
 			case 'loadPaths':
 				gitGraph.pathSuggestions.receive(msg);
@@ -4428,43 +4430,43 @@ window.addEventListener('load', () => {
 				gitGraph.loadRepos(msg.repos, msg.lastActiveRepo, msg.loadViewTo, msg.workspaceFolderPaths);
 				break;
 			case 'merge':
-				refreshOrDisplayError(msg.error, 'Unable to Merge ' + msg.actionOn);
+				refreshOrDisplayError(msg.error, localize('Unable to Merge ') + localize(msg.actionOn));
 				break;
 			case 'openExtensionSettings':
-				finishOrDisplayError(msg.error, 'Unable to Open Extension Settings');
+				finishOrDisplayError(msg.error, localize('Unable to Open Extension Settings'));
 				break;
 			case 'openExternalDirDiff':
-				finishOrDisplayError(msg.error, 'Unable to Open External Directory Diff', true);
+				finishOrDisplayError(msg.error, localize('Unable to Open External Directory Diff'), true);
 				break;
 			case 'openExternalUrl':
-				finishOrDisplayError(msg.error, 'Unable to Open External URL');
+				finishOrDisplayError(msg.error, localize('Unable to Open External URL'));
 				break;
 			case 'openFile':
-				finishOrDisplayError(msg.error, 'Unable to Open File');
+				finishOrDisplayError(msg.error, localize('Unable to Open File'));
 				break;
 			case 'openTerminal':
-				finishOrDisplayError(msg.error, 'Unable to Open Terminal', true);
+				finishOrDisplayError(msg.error, localize('Unable to Open Terminal'), true);
 				break;
 			case 'popStash':
-				refreshOrDisplayError(msg.error, 'Unable to Pop Stash');
+				refreshOrDisplayError(msg.error, localize('Unable to Pop Stash'));
 				break;
 			case 'pruneRemote':
-				refreshOrDisplayError(msg.error, 'Unable to Prune Remote');
+				refreshOrDisplayError(msg.error, localize('Unable to Prune Remote'));
 				break;
 			case 'pullBranch':
-				refreshOrDisplayError(msg.error, 'Unable to Pull Branch');
+				refreshOrDisplayError(msg.error, localize('Unable to Pull Branch'));
 				break;
 			case 'pushBranch':
-				refreshAndDisplayErrors(msg.errors, 'Unable to Push Branch', msg.willUpdateBranchConfig);
+				refreshAndDisplayErrors(msg.errors, localize('Unable to Push Branch'), msg.willUpdateBranchConfig);
 				break;
 			case 'pushStash':
-				refreshOrDisplayError(msg.error, 'Unable to Stash Uncommitted Changes');
+				refreshOrDisplayError(msg.error, localize('Unable to Stash Uncommitted Changes'));
 				break;
 			case 'pushTag':
 				if (msg.errors.length === 1 && isExtensionErrorInfo(msg.errors[0], GG.ErrorInfoExtensionPrefix.PushTagCommitNotOnRemote)) {
 					handleResponsePushTagCommitNotOnRemote(msg.repo, msg.tagName, msg.remotes, msg.commitHash, msg.errors[0]!);
 				} else {
-					refreshAndDisplayErrors(msg.errors, 'Unable to Push Tag');
+					refreshAndDisplayErrors(msg.errors, localize('Unable to Push Tag'));
 				}
 				break;
 			case 'rebase':
@@ -4475,104 +4477,108 @@ window.addEventListener('load', () => {
 						gitGraph.refresh(false);
 					}
 				} else {
-					dialog.showError('Unable to Rebase current branch on ' + msg.actionOn, msg.error, null, null);
+					dialog.showError(localize('Unable to Rebase current branch on ') + localize(msg.actionOn), msg.error, null, null);
 				}
 				break;
 			case 'getRebaseTodoList':
 				if (msg.error === null && msg.items !== null) {
 					gitGraph.showRebaseTodoEditor(msg.items);
 				} else {
-					dialog.showError('Unable to get Rebase Todo List', msg.error, null, null);
+					dialog.showError(localize('Unable to get Rebase Todo List'), msg.error, null, null);
 				}
 				break;
 			case 'rebaseInteractive':
 				if (msg.error === null) {
 					gitGraph.refresh(false);
 				} else {
-					dialog.showError('Interactive Rebase', msg.error, null, null);
+					dialog.showError(localize('Interactive Rebase'), msg.error, null, null);
 				}
 				break;
 			case 'refresh':
 				gitGraph.refresh(false);
 				break;
 			case 'renameBranch':
-				refreshOrDisplayError(msg.error, 'Unable to Rename Branch');
+				refreshOrDisplayError(msg.error, localize('Unable to Rename Branch'));
 				break;
 			case 'resetFileToRevision':
-				refreshOrDisplayError(msg.error, 'Unable to Reset File to Revision');
+				refreshOrDisplayError(msg.error, localize('Unable to Reset File to Revision'));
 				break;
 			case 'resetToCommit':
-				refreshOrDisplayError(msg.error, 'Unable to Reset to Commit');
+				refreshOrDisplayError(msg.error, localize('Unable to Reset to Commit'));
 				break;
 			case 'revertCommit':
-				refreshOrDisplayError(msg.error, 'Unable to Revert Commit');
+				refreshOrDisplayError(msg.error, localize('Unable to Revert Commit'));
 				break;
 			case 'undoLastCommit':
-				refreshOrDisplayError(msg.error, 'Unable to Reset Last Commit');
+				refreshOrDisplayError(msg.error, localize('Unable to Reset Last Commit'));
 				break;
 			case 'squashCommits':
-				refreshOrDisplayError(msg.error, 'Unable to Squash Commits');
+				refreshOrDisplayError(msg.error, localize('Unable to Squash Commits'));
 				break;
 			case 'setGlobalViewState':
-				finishOrDisplayError(msg.error, 'Unable to save the Global View State');
+				finishOrDisplayError(msg.error, localize('Unable to save the Global View State'));
 				break;
 			case 'setWorkspaceViewState':
-				finishOrDisplayError(msg.error, 'Unable to save the Workspace View State');
+				finishOrDisplayError(msg.error, localize('Unable to save the Workspace View State'));
 				break;
 			case 'startCodeReview':
 				if (msg.error === null) {
 					gitGraph.startCodeReview(msg.commitHash, msg.compareWithHash, msg.codeReview);
 				} else {
-					dialog.showError('Unable to Start Code Review', msg.error, null, null);
+					dialog.showError(localize('Unable to Start Code Review'), msg.error, null, null);
 				}
 				break;
 			case 'tagDetails':
 				if (msg.details !== null) {
 					gitGraph.renderTagDetails(msg.tagName, msg.commitHash, msg.details);
 				} else {
-					dialog.showError('Unable to retrieve Tag Details', msg.error, null, null);
+					dialog.showError(localize('Unable to retrieve Tag Details'), msg.error, null, null);
 				}
 				break;
 			case 'updateCodeReview':
 				if (msg.error !== null) {
-					dialog.showError('Unable to update Code Review', msg.error, null, null);
+					dialog.showError(localize('Unable to update Code Review'), msg.error, null, null);
 				}
 				break;
 			case 'viewDiff':
-				finishOrDisplayError(msg.error, 'Unable to View Diff');
+				finishOrDisplayError(msg.error, localize('Unable to View Diff'));
 				break;
 			case 'viewDiffWithWorkingFile':
-				finishOrDisplayError(msg.error, 'Unable to View Diff with Working File');
+				finishOrDisplayError(msg.error, localize('Unable to View Diff with Working File'));
 				break;
 			case 'viewFileAtRevision':
-				finishOrDisplayError(msg.error, 'Unable to View File at Revision');
+				finishOrDisplayError(msg.error, localize('Unable to View File at Revision'));
 				break;
 			case 'viewScm':
-				finishOrDisplayError(msg.error, 'Unable to open the Source Control View');
+				finishOrDisplayError(msg.error, localize('Unable to open the Source Control View'));
 				break;
 		}
 	});
 
 	function handleResponseDeleteBranch(msg: GG.ResponseDeleteBranch) {
 		if (msg.errors.length > 0 && msg.errors[0] !== null && msg.errors[0].includes('git branch -D')) {
-			dialog.showConfirmation('The branch <b><i>' + escapeHtml(msg.branchName) + '</i></b> is not fully merged. Would you like to force delete it?', 'Yes, force delete branch', () => {
-				runAction({ command: 'deleteBranch', repo: msg.repo, branchName: msg.branchName, forceDelete: true, deleteOnRemotes: msg.deleteOnRemotes }, 'Deleting Branch');
+			dialog.showConfirmation(localize('The branch <b><i>{0}</i></b> is not fully merged. Would you like to force delete it?', escapeHtml(msg.branchName)), localize('Yes, force delete branch'), () => {
+				runAction({ command: 'deleteBranch', repo: msg.repo, branchName: msg.branchName, forceDelete: true, deleteOnRemotes: msg.deleteOnRemotes }, localize('Deleting Branch'));
 			}, { type: TargetType.Repo });
 		} else {
-			refreshAndDisplayErrors(msg.errors, 'Unable to Delete Branch');
+			refreshAndDisplayErrors(msg.errors, localize('Unable to Delete Branch'));
 		}
 	}
 
 	function handleResponsePushTagCommitNotOnRemote(repo: string, tagName: string, remotes: string[], commitHash: string, error: string) {
 		const remotesNotContainingCommit: string[] = parseExtensionErrorInfo(error, GG.ErrorInfoExtensionPrefix.PushTagCommitNotOnRemote);
 
-		const html = '<span class="dialogAlert">' + SVG_ICONS.alert + 'Warning: Commit is not on Remote' + (remotesNotContainingCommit.length > 1 ? 's ' : ' ') + '</span><br>' +
+		const remoteList = (names: string[]) => formatCommaSeparatedList(names.map((name) => '<b><i>' + escapeHtml(name) + '</i></b>'));
+		const warning = localizePlural(remotesNotContainingCommit.length, 'Warning: Commit is not on Remote', 'Warning: Commit is not on Remotes');
+		const reason = localizePlural(remotesNotContainingCommit.length, 'The tag <b><i>{0}</i></b> is on a commit that isn\'t on any known branch on the remote {1}.', 'The tag <b><i>{0}</i></b> is on a commit that isn\'t on any known branch on the remotes {1}.', escapeHtml(tagName), remoteList(remotesNotContainingCommit));
+		const question = localizePlural(remotes.length, 'Would you like to proceed to push the tag to the remote {0} anyway?', 'Would you like to proceed to push the tag to the remotes {0} anyway?', remoteList(remotes));
+		const html = '<span class="dialogAlert">' + SVG_ICONS.alert + warning + ' </span><br>' +
 			'<span class="messageContent">' +
-			'<p style="margin:0 0 6px 0;">The tag <b><i>' + escapeHtml(tagName) + '</i></b> is on a commit that isn\'t on any known branch on the remote' + (remotesNotContainingCommit.length > 1 ? 's' : '') + ' ' + formatCommaSeparatedList(remotesNotContainingCommit.map((remote) => '<b><i>' + escapeHtml(remote) + '</i></b>')) + '.</p>' +
-			'<p style="margin:0;">Would you like to proceed to push the tag to the remote' + (remotes.length > 1 ? 's' : '') + ' ' + formatCommaSeparatedList(remotes.map((remote) => '<b><i>' + escapeHtml(remote) + '</i></b>')) + ' anyway?</p>' +
+			'<p style="margin:0 0 6px 0;">' + reason + '</p>' +
+			'<p style="margin:0;">' + question + '</p>' +
 			'</span>';
 
-		dialog.showForm(html, [{ type: DialogInputType.Checkbox, name: 'Always Proceed', value: false }], 'Proceed to Push', (values) => {
+		dialog.showForm(html, [{ type: DialogInputType.Checkbox, name: localize('Always Proceed'), value: false }], localize('Proceed to Push'), (values) => {
 			if (<boolean>values[0]) {
 				updateGlobalViewState('pushTagSkipRemoteCheck', true);
 			}
@@ -4583,8 +4589,8 @@ window.addEventListener('load', () => {
 				remotes: remotes,
 				commitHash: commitHash,
 				skipRemoteCheck: true
-			}, 'Pushing Tag');
-		}, { type: TargetType.Repo }, 'Cancel', null, true);
+			}, localize('Pushing Tag'));
+		}, { type: TargetType.Repo }, localize('Cancel'), null, true);
 	}
 
 	function refreshOrDisplayError(error: GG.ErrorInfo, errorMessage: string, configChanges: boolean = false) {
@@ -4723,19 +4729,19 @@ function generateFileTreeLeafHtml(name: string, leaf: FileTreeLeaf, gitFiles: Re
 		const fileTreeFile = gitFiles[leaf.index];
 		const textFile = fileTreeFile.additions !== null && fileTreeFile.deletions !== null;
 		const diffPossible = fileTreeFile.type === GG.GitFileStatus.Untracked || textFile;
-		const changeTypeMessage = GIT_FILE_CHANGE_TYPES[fileTreeFile.type] + (fileTreeFile.type === GG.GitFileStatus.Renamed ? ' (' + escapeHtml(fileTreeFile.oldFilePath) + ' → ' + escapeHtml(fileTreeFile.newFilePath) + ')' : '');
-		return '<li data-pathseg="' + encodedName + '"><span class="fileTreeFileRecord' + (leaf.index === fileContextMenuOpen ? ' ' + CLASS_CONTEXT_MENU_ACTIVE : '') + '" data-index="' + leaf.index + '"><span class="fileTreeFile' + (diffPossible ? ' gitDiffPossible' : '') + (leaf.reviewed ? '' : ' ' + CLASS_PENDING_REVIEW) + '" title="' + (diffPossible ? 'Click to View Diff' : 'Unable to View Diff' + (fileTreeFile.type !== GG.GitFileStatus.Deleted ? ' (this is a binary file)' : '')) + ' • ' + changeTypeMessage + '"><span class="fileTreeFileIcon">' + SVG_ICONS.file + '</span><span class="gitFileName ' + fileTreeFile.type + '">' + escapedName + '</span></span>' +
+		const changeTypeMessage = localize(GIT_FILE_CHANGE_TYPES[fileTreeFile.type]) + (fileTreeFile.type === GG.GitFileStatus.Renamed ? ' (' + escapeHtml(fileTreeFile.oldFilePath) + ' → ' + escapeHtml(fileTreeFile.newFilePath) + ')' : '');
+		return '<li data-pathseg="' + encodedName + '"><span class="fileTreeFileRecord' + (leaf.index === fileContextMenuOpen ? ' ' + CLASS_CONTEXT_MENU_ACTIVE : '') + '" data-index="' + leaf.index + '"><span class="fileTreeFile' + (diffPossible ? ' gitDiffPossible' : '') + (leaf.reviewed ? '' : ' ' + CLASS_PENDING_REVIEW) + '" title="' + (diffPossible ? localize('Click to View Diff') : localize('Unable to View Diff') + (fileTreeFile.type !== GG.GitFileStatus.Deleted ? ` ${localize('(this is a binary file)')}` : '')) + ' • ' + changeTypeMessage + '"><span class="fileTreeFileIcon">' + SVG_ICONS.file + '</span><span class="gitFileName ' + fileTreeFile.type + '">' + escapedName + '</span></span>' +
 			(initialState.config.enhancedAccessibility ? '<span class="fileTreeFileType" title="' + changeTypeMessage + '">' + fileTreeFile.type + '</span>' : '') +
 			(fileTreeFile.type !== GG.GitFileStatus.Added && fileTreeFile.type !== GG.GitFileStatus.Untracked && fileTreeFile.type !== GG.GitFileStatus.Deleted && textFile ? '<span class="fileTreeFileAddDel">(<span class="fileTreeFileAdd" title="' + fileTreeFile.additions + ' addition' + (fileTreeFile.additions !== 1 ? 's' : '') + '">+' + fileTreeFile.additions + '</span>|<span class="fileTreeFileDel" title="' + fileTreeFile.deletions + ' deletion' + (fileTreeFile.deletions !== 1 ? 's' : '') + '">-' + fileTreeFile.deletions + '</span>)</span>' : '') +
-			(fileTreeFile.newFilePath === lastViewedFile ? '<span id="cdvLastFileViewed" title="Last File Viewed">' + SVG_ICONS.eyeOpen + '</span>' : '') +
-			'<span class="copyGitFile fileTreeFileAction" title="Copy Absolute File Path to Clipboard">' + SVG_ICONS.copy + '</span>' +
+			(fileTreeFile.newFilePath === lastViewedFile ? `<span id="cdvLastFileViewed" title="${localize('Last File Viewed')}">` + SVG_ICONS.eyeOpen + '</span>' : '') +
+			`<span class="copyGitFile fileTreeFileAction" title="${localize('Copy Absolute File Path to Clipboard')}">` + SVG_ICONS.copy + '</span>' +
 			(fileTreeFile.type !== GG.GitFileStatus.Deleted
-				? (diffPossible && !isUncommitted ? '<span class="viewGitFileAtRevision fileTreeFileAction" title="View File at this Revision">' + SVG_ICONS.commit + '</span>' : '') +
-				'<span class="openGitFile fileTreeFileAction" title="Open File">' + SVG_ICONS.openFile + '</span>'
+				? (diffPossible && !isUncommitted ? `<span class="viewGitFileAtRevision fileTreeFileAction" title="${localize('View File at this Revision')}">` + SVG_ICONS.commit + '</span>' : '') +
+				`<span class="openGitFile fileTreeFileAction" title="${localize('Open File')}">` + SVG_ICONS.openFile + '</span>'
 				: ''
 			) + '</span></li>';
 	} else {
-		return '<li data-pathseg="' + encodedName + '"><span class="fileTreeRepo" data-path="' + encodeURIComponent(leaf.path) + '" title="Click to View Repository"><span class="fileTreeRepoIcon">' + SVG_ICONS.closedFolder + '</span>' + escapedName + '</span></li>';
+		return '<li data-pathseg="' + encodedName + '"><span class="fileTreeRepo" data-path="' + encodeURIComponent(leaf.path) + `" title="${localize('Click to View Repository')}"><span class="fileTreeRepoIcon">` + SVG_ICONS.closedFolder + '</span>' + escapedName + '</span></li>';
 	}
 }
 
@@ -5094,9 +5100,9 @@ function findCommitElemWithId(elems: HTMLCollectionOf<HTMLElement>, id: number |
 }
 
 function generateSignatureHtml(signature: GG.GitSignature) {
-	return '<span class="signatureInfo ' + signature.status + '" title="' + GIT_SIGNATURE_STATUS_DESCRIPTIONS[signature.status] + ':'
-		+ ' Signed by ' + escapeHtml(signature.signer !== '' ? signature.signer : '<Unknown>')
-		+ ' (GPG Key Id: ' + escapeHtml(signature.key !== '' ? signature.key : '<Unknown>') + ')">'
+	return '<span class="signatureInfo ' + signature.status + '" title="' + localize(GIT_SIGNATURE_STATUS_DESCRIPTIONS[signature.status]) + ':'
+		+ ` ${localize('Signed by')} ` + escapeHtml(signature.signer !== '' ? signature.signer : localize('<Unknown>'))
+		+ ' (' + localize('GPG Key Id: ') + escapeHtml(signature.key !== '' ? signature.key : localize('<Unknown>')) + ')">'
 		+ (signature.status === GG.GitSignatureStatus.GoodAndValid
 			? SVG_ICONS.passed
 			: signature.status === GG.GitSignatureStatus.Bad
