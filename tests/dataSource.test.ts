@@ -501,7 +501,11 @@ describe('DataSource', () => {
 	});
 
 	describe('buildLogBranchArgs', () => {
-		const buildArgs = (branches: ReadonlyArray<string> | null, hideBranches: ReadonlyArray<string>, headBranch: string | null, branchRefs: ReadonlyArray<string>, hideRemotes: ReadonlyArray<string> = []) => dataSource['buildLogBranchArgs'](branches, null, false, true, false, false, ['origin'], hideRemotes, [], false, hideBranches, headBranch, branchRefs);
+		const buildArgs = (branches: ReadonlyArray<string> | null, hideBranches: ReadonlyArray<string>, headBranch: string | null, branchRefs: ReadonlyArray<string>, hideRemotes: ReadonlyArray<string> = []) => dataSource['buildLogBranchArgs']({
+			repo: '/path/to/repo', branches, authors: null, maxCommits: 300, showTags: false, showRemoteBranches: true,
+			includeCommitsMentionedByReflogs: false, onlyFollowFirstParent: false, commitOrdering: CommitOrdering.Date,
+			remotes: ['origin'], hideRemotes, stashes: [], simplifyByDecoration: false, pathFilter: null, hideBranches, headBranch, branchRefs
+		});
 
 		it('Should exclude hidden local and remote roots but retain visible roots', () => {
 			const { args, stdin } = buildArgs(null, ['refs/heads/hidden', 'refs/remotes/origin/hidden'], 'refs/heads/hidden', ['refs/heads/main', 'refs/heads/hidden', 'refs/remotes/origin/main', 'refs/remotes/origin/hidden', 'refs/remotes/origin/HEAD']);

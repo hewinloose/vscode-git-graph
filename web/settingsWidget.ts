@@ -22,9 +22,10 @@ class SettingsWidget {
 	/**
 	 * Construct a new SettingsWidget instance.
 	 * @param view The Git Graph View that the SettingsWidget is for.
+	 * @param settingsBtn The toolbar button that toggles the widget.
 	 * @returns The SettingsWidget instance.
 	 */
-	constructor(view: GitGraphView) {
+	constructor(view: GitGraphView, settingsBtn: HTMLElement) {
 		this.view = view;
 
 		this.widgetElem = document.createElement('div');
@@ -48,10 +49,19 @@ class SettingsWidget {
 		settingsClose.addEventListener('click', () => this.close());
 
 		document.addEventListener('click', (e) => {
-			if (this.isVisible() && !dialog.isOpen() && e.target instanceof Node && !this.widgetElem.contains(e.target)) {
+			if (!this.isVisible() || dialog.isOpen() || !(e.target instanceof Node)) return;
+			if (!this.widgetElem.contains(e.target) && !settingsBtn.contains(e.target)) {
 				this.close();
 			}
 		}, true);
+	}
+
+	public toggle(currentRepo: string) {
+		if (this.isVisible()) {
+			this.close();
+		} else {
+			this.show(currentRepo);
+		}
 	}
 
 	/**
@@ -60,16 +70,17 @@ class SettingsWidget {
 	 * @param isInitialLoad Is this the initial load of the Setting Widget, or is it being shown when restoring a previous state.
 	 * @param scrollTop The scrollTop the Settings Widget should initially be set to.
 	 */
-	public show(currentRepo: string, isInitialLoad: boolean = true, scrollTop: number = 0) {
+	private show(currentRepo: string, isInitialLoad: boolean = true, scrollTop: number = 0) {
 		if (this.currentRepo !== null) return;
 		this.currentRepo = currentRepo;
 		this.scrollTop = scrollTop;
 		alterClass(this.widgetElem, CLASS_TRANSITION, isInitialLoad);
 		this.widgetElem.classList.add(CLASS_ACTIVE);
 		this.view.saveState();
-		this.refresh();
 		if (isInitialLoad) {
 			this.view.requestLoadConfig();
+		} else {
+			this.refresh();
 		}
 	}
 

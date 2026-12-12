@@ -7,6 +7,17 @@ interface DropdownOption {
 	readonly actionValue?: string;
 }
 
+interface DropdownEditor {
+	readonly value: () => string;
+	readonly submit: (value: string) => string | null;
+	readonly placeholder: string;
+	readonly suggestions?: {
+		attach: (input: HTMLInputElement, menu: HTMLElement) => void;
+		open: () => void;
+		close: () => void;
+	};
+}
+
 /**
  * Implements the dropdown inputs used in the Git Graph View's top control bar.
  */
@@ -15,7 +26,6 @@ class Dropdown {
 	private readonly multipleAllowed: boolean;
 	private readonly selectMultipleWithCtrl: boolean;
 	private readonly changeCallback: (values: string[]) => void;
-	private readonly filterSubmitCallback: ((value: string) => void) | null;
 	private readonly optionActionCallback: ((value: string) => void) | null;
 
 	private options: ReadonlyArray<DropdownOption> = [];
@@ -41,14 +51,13 @@ class Dropdown {
 	 * @param changeCallback A callback to be invoked when the selected item(s) of the dropdown changes.
 	 * @returns The Dropdown instance.
 	 * @param selectMultipleWithCtrl Select multiple items using Ctrl
-	 * @param filterSubmitCallback Optional callback invoked when Enter is pressed in the filter input with non-empty text.
+	 * @param custom Optional editor for filters that also accept free-form values.
 	 */
-	constructor(id: string, showInfo: boolean, multipleAllowed: boolean, dropdownType: string, changeCallback: (values: string[]) => void, selectMultipleWithCtrl: boolean = false, filterSubmitCallback: ((value: string) => void) | null = null, optionActionCallback: ((value: string) => void) | null = null) {
+	constructor(id: string, showInfo: boolean, multipleAllowed: boolean, dropdownType: string, changeCallback: (values: string[]) => void, selectMultipleWithCtrl: boolean = false, private readonly custom: DropdownEditor | null = null, optionActionCallback: ((value: string) => void) | null = null) {
 		this.showInfo = showInfo;
 		this.multipleAllowed = multipleAllowed;
 		this.selectMultipleWithCtrl = selectMultipleWithCtrl;
 		this.changeCallback = changeCallback;
-		this.filterSubmitCallback = filterSubmitCallback;
 		this.optionActionCallback = optionActionCallback;
 		this.elem = document.getElementById(id)!;
 
@@ -75,16 +84,78 @@ class Dropdown {
 		alterClass(this.elem, 'multi', (multipleAllowed && !selectMultipleWithCtrl));
 		this.elem.appendChild(this.menuElem);
 
+		if (custom) {
+			custom.suggestions?.attach(this.filterInput, this.menuElem);
+			this.filterInput.placeholder = custom.placeholder;
+			this.filterInput.setAttribute('aria-label', dropdownType);
+			this.filterInput.spellcheck = false;
+			this.currentValueElem.tabIndex = 0;
+			this.currentValueElem.setAttribute('role', 'button');
+			this.currentValueElem.addEventListener('keydown', e => {
+				if (e.key === 'Enter' || e.key === ' ') {
+					handledEvent(e);
+					this.currentValueElem.click();
+				}
+			});
+			const submit = (value: string) => {
+				const error = custom.submit(value);
+				if (error !== null) {
+					this.filterInput.setCustomValidity(error);
+					this.filterInput.focus();
+					this.filterInput.reportValidity();
+					return;
+				}
+				this.close();
+				this.currentValueElem.focus();
+			};
+			const button = (title: string, icon: string, action: () => void) => {
+				const elem = filter.appendChild(document.createElement('button'));
+				elem.type = 'button';
+				elem.title = title;
+				elem.setAttribute('aria-label', title);
+				elem.innerHTML = icon;
+				elem.addEventListener('click', action);
+			};
+			button('Apply filter', SVG_ICONS.check, () => submit(this.filterInput.value));
+			button('Clear filter', SVG_ICONS.close, () => submit(''));
+			this.filterInput.addEventListener('input', () => this.filterInput.setCustomValidity(''));
+			this.menuElem.addEventListener('keydown', e => {
+				if (e.isComposing || e.keyCode === 229) return;
+				if (e.key === 'Escape') {
+					handledEvent(e);
+					this.close();
+					this.currentValueElem.focus();
+				} else if (e.key === 'Enter' && e.target === this.filterInput) {
+					handledEvent(e);
+					submit(this.filterInput.value);
+				} else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+					e.stopPropagation();
+				}
+			});
+		} else {
+			this.filterInput.addEventListener('input', () => this.filter());
+		}
+
 		document.addEventListener('click', (e) => {
 			if (!e.target) return;
 			if (e.target === this.currentValueElem) {
-				this.dropdownVisible = !this.dropdownVisible;
 				if (this.dropdownVisible) {
-					this.filterInput.value = '';
-					this.filter();
+					this.close();
+					return;
 				}
-				this.elem.classList.toggle('dropdownOpen');
-				if (this.dropdownVisible) this.filterInput.focus();
+				this.dropdownVisible = true;
+				this.filterInput.setCustomValidity('');
+				this.filterInput.value = custom ? custom.value() : '';
+				this.filter();
+				this.elem.classList.add('dropdownOpen');
+				if (custom) {
+					const { left, bottom } = this.elem.getBoundingClientRect();
+					this.menuElem.style.left = Math.min(0, window.innerWidth - left - this.menuElem.offsetWidth - 6) + 'px';
+					this.menuElem.style.maxHeight = Math.min(297, window.innerHeight - bottom - 6) + 'px';
+				}
+				this.filterInput.focus();
+				if (custom) this.filterInput.select();
+				custom?.suggestions?.open();
 			} else if (this.dropdownVisible) {
 				if ((<HTMLElement>e.target).closest('.dropdown') !== this.elem) {
 					this.close();
@@ -102,16 +173,6 @@ class Dropdown {
 			}
 		}, true);
 		document.addEventListener('contextmenu', () => this.close(), true);
-		this.filterInput.addEventListener('keyup', () => this.filter());
-		this.filterInput.addEventListener('keydown', (e) => {
-			if (e.key === 'Enter' && this.filterSubmitCallback !== null) {
-				const value = this.filterInput.value.trim();
-				if (value !== '') {
-					this.close();
-					this.filterSubmitCallback(value);
-				}
-			}
-		});
 	}
 
 	/**
@@ -145,7 +206,7 @@ class Dropdown {
 			this.optionsSelected[selectedOption] = true;
 		}
 		this.lastSelected = selectedOption;
-		if (this.dropdownVisible && options.length <= 1) this.close();
+		if (this.dropdownVisible && !this.custom && options.length <= 1) this.close();
 		this.render();
 		if (this.dropdownVisible) this.menuElem.scroll(0, menuScroll);
 		if (focusedValue !== undefined && this.dropdownVisible) {
@@ -262,6 +323,7 @@ class Dropdown {
 	 * Close the dropdown.
 	 */
 	public close() {
+		if (this.dropdownVisible) this.custom?.suggestions?.close();
 		this.elem.classList.remove('dropdownOpen');
 		this.dropdownVisible = false;
 		this.clearDoubleClickTimeout();
@@ -301,7 +363,8 @@ class Dropdown {
 	 * Filter the options displayed in the dropdown list, based on the filter criteria specified by the user.
 	 */
 	private filter() {
-		let val = this.filterInput.value.toLowerCase(), match, matches = false;
+		const val = this.custom ? '' : this.filterInput.value.toLowerCase();
+		let match, matches = false;
 		for (let i = 0; i < this.options.length; i++) {
 			match = this.options[i].name.toLowerCase().indexOf(val) > -1;
 			(<HTMLElement>this.optionsElem.children[i]).style.display = match ? 'block' : 'none';

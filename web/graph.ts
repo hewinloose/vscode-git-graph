@@ -1,5 +1,6 @@
 const CLASS_GRAPH_VERTEX_ACTIVE = 'graphVertexActive';
 const NULL_VERTEX_ID = -1;
+const GRAPH_BLOCK_ROWS = 64;
 
 
 /* Types */
@@ -74,12 +75,24 @@ class Branch {
 
 	/* Rendering */
 
-	public draw(svg: SVGElement, config: GG.GraphConfig, expandAt: number) {
+	// Each segment joins adjacent rows. Merge paths may be appended out of row order.
+	public indexLines(blocks: Map<number, number[]>[], branch: number) {
+		this.lines.forEach((line, index) => {
+			const block = Math.floor(line.p1.y / GRAPH_BLOCK_ROWS);
+			const entries = blocks[block] ?? (blocks[block] = new Map<number, number[]>());
+			const indices = entries.get(branch);
+			if (indices) indices.push(index);
+			else entries.set(branch, [index]);
+		});
+	}
+
+	public draw(svg: SVGElement, config: GG.GraphConfig, expandAt: number, range: CommitRange, indices: number[]) {
 		let colour = config.colours[this.colour % config.colours.length], i, x1, y1, x2, y2, lines: PlacedLine[] = [], curPath = '', d = config.grid.y * (config.style === GG.GraphStyle.Angular ? 0.38 : 0.8), line, nextLine;
 
 		// Convert branch lines into pixel coordinates, respecting expanded commit extensions
-		for (i = 0; i < this.lines.length; i++) {
+		for (i of indices) {
 			line = this.lines[i];
+			if (line.p2.y < range.start || line.p1.y >= range.end) continue;
 			x1 = line.p1.x * config.grid.x + config.grid.offsetX; y1 = line.p1.y * config.grid.y + config.grid.offsetY;
 			x2 = line.p2.x * config.grid.x + config.grid.offsetX; y2 = line.p2.y * config.grid.y + config.grid.offsetY;
 
@@ -366,6 +379,8 @@ class Graph {
 	private readonly muteConfig: GG.MuteCommitsConfig;
 	private vertices: Vertex[] = [];
 	private branches: Branch[] = [];
+	private lineBlocks: Map<number, number[]>[] = [];
+	private columns = 0;
 	private availableColours: number[] = [];
 	private maxWidth: number = -1;
 
@@ -428,6 +443,8 @@ class Graph {
 		this.hiddenBranches = hiddenBranches;
 		this.vertices = [];
 		this.branches = [];
+		this.lineBlocks = [];
+		this.columns = 0;
 		this.availableColours = [];
 		if (commits.length === 0) return;
 
@@ -488,19 +505,30 @@ class Graph {
 				i++;
 			}
 		}
+		this.branches.forEach((branch, index) => branch.indexLines(this.lineBlocks, index));
+		for (const vertex of this.vertices) this.columns = Math.max(this.columns, vertex.getNextPoint().x);
 	}
 
-	public render(expandedCommit: ExpandedCommit | null) {
+	public render(expandedCommit: ExpandedCommit | null, range: CommitRange = { start: 0, end: this.vertices.length }) {
 		this.expandedCommitIndex = expandedCommit !== null ? expandedCommit.index : -1;
 		let group = document.createElementNS(SVG_NAMESPACE, 'g'), i, contentWidth = this.getContentWidth();
 		group.setAttribute('mask', 'url(#GraphMask)');
 
-		for (i = 0; i < this.branches.length; i++) {
-			this.branches[i].draw(group, this.config, this.expandedCommitIndex);
+		// Include the segment entering the first row and retain the original SVG paint order.
+		const visible = new Map<number, number[]>();
+		for (let block = Math.floor(Math.max(0, range.start - 1) / GRAPH_BLOCK_ROWS); block * GRAPH_BLOCK_ROWS < range.end; block++) {
+			this.lineBlocks[block]?.forEach((indices, branch) => {
+				const previous = visible.get(branch);
+				if (previous) previous.push(...indices);
+				else visible.set(branch, indices.slice());
+			});
+		}
+		for (const branch of Array.from(visible.keys()).sort((a, b) => a - b)) {
+			this.branches[branch].draw(group, this.config, this.expandedCommitIndex, range, visible.get(branch)!.sort((a, b) => a - b));
 		}
 
 		const overListener = (e: MouseEvent) => this.vertexOver(e), outListener = (e: MouseEvent) => this.vertexOut(e);
-		for (i = 0; i < this.vertices.length; i++) {
+		for (i = range.start; i < range.end; i++) {
 			this.vertices[i].draw(group, this.config, expandedCommit !== null && i > expandedCommit.index, overListener, outListener);
 		}
 
@@ -516,12 +544,7 @@ class Graph {
 	/* Get */
 
 	public getContentWidth() {
-		let x = 0, i, p;
-		for (i = 0; i < this.vertices.length; i++) {
-			p = this.vertices[i].getNextPoint();
-			if (p.x > x) x = p.x;
-		}
-		return 2 * this.config.grid.offsetX + (x - 1) * this.config.grid.x;
+		return 2 * this.config.grid.offsetX + (this.columns - 1) * this.config.grid.x;
 	}
 
 	public getHeight(expandedCommit: ExpandedCommit | null) {

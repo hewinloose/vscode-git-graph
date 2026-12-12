@@ -9,14 +9,14 @@ jest.mock('../src/repoManager');
 import * as path from 'path';
 import { ConfigurationChangeEvent } from 'vscode';
 import { AvatarEvent, AvatarManager } from '../src/avatarManager';
-import { DataSource } from '../src/dataSource';
+import { CommitsQuery, DataSource, GIT_QUERY_CANCELLED_MSG } from '../src/dataSource';
 import { decodeDiffDocUri } from '../src/diffDocProvider';
 import { ExtensionState } from '../src/extensionState';
 import { standardiseCspSource } from '../src/baseGitGraphView';
 import { GitGraphView } from '../src/gitGraphView';
 import { Logger } from '../src/logger';
 import { RepoChangeEvent, RepoManager } from '../src/repoManager';
-import { CodeReview, CommitOrdering, GitCommitStash, GitConfigLocation, GitFileStatus, GitGraphViewGlobalState, GitGraphViewWorkspaceState, GitPushBranchMode, GitResetMode, MergeActionOn, PullRequestConfig, PullRequestProvider, RebaseActionOn, RequestMessage, ResponseMessage, TagType } from '../src/types';
+import { CodeReview, CommitOrdering, GitCommitStash, GitConfigLocation, GitFileStatus, GitGraphViewGlobalState, GitGraphViewWorkspaceState, GitPushBranchMode, GitResetMode, MergeActionOn, PullRequestConfig, PullRequestProvider, RebaseActionOn, RequestFindCommits, RequestMessage, ResponseMessage, TagType } from '../src/types';
 import * as utils from '../src/utils';
 import { EventEmitter } from '../src/utils/event';
 
@@ -2165,176 +2165,326 @@ describe('GitGraphView', () => {
 				headBranch: null,
 				branchRefs: []
 			};
+			// The metadata of a page of 300 commits, from which the next page can be appended.
+			const commitPageCache = () => ({
+				signature: 'signature',
+				refsFingerprint: 'refs',
+				boundaryHash: getCommitsResolvedValue.head,
+				boundaryDate: getCommitsResolvedValue.commits[0].date,
+				count: 300,
+				hashes: new Set([getCommitsResolvedValue.head]),
+				appendable: true,
+				unsafeReason: null
+			});
+			const getCommitsPageResolvedValue = () => ({
+				...getCommitsResolvedValue,
+				page: commitPageCache(),
+				isDelta: false,
+				staleReason: null
+			});
+			// A page that only contains the commits that follow the page that is being extended.
+			const getCommitsPageAppendedValue = () => {
+				const page = commitPageCache();
+				return {
+					...getCommitsResolvedValue,
+					commits: [],
+					moreCommitsAvailable: true,
+					page: { ...page, count: 400, appendable: true },
+					isDelta: true,
+					staleReason: null
+				};
+			};
+			// Git queries that are cancelled reject (as the DataSource does), so that a superseded request doesn't respond.
+			const getCommitsPagePendingValue = (query: CommitsQuery) => new Promise<never>((_, reject) => {
+				query.signal!.addEventListener('abort', () => reject(new Error(GIT_QUERY_CANCELLED_MSG)));
+			});
+			const loadCommitsMsg = (maxCommits: number, refreshId: number, appendFrom?: number) => ({
+				command: 'loadCommits' as const,
+				repo: '/path/to/repo',
+				refreshId: refreshId,
+				branches: null,
+				maxCommits: maxCommits,
+				showTags: false,
+				showRemoteBranches: false,
+				includeCommitsMentionedByReflogs: false,
+				onlyFollowFirstParent: false,
+				commitOrdering: CommitOrdering.Date,
+				remotes: ['origin', 'upstream'],
+				hideRemotes: ['upstream'],
+				...historyOptions,
+				stashes: [],
+				...(appendFrom !== undefined ? { appendFrom: appendFrom } : {})
+			});
+			const expectedQuery = (maxCommits: number) => ({
+				repo: '/path/to/repo',
+				branches: null,
+				authors: null,
+				maxCommits: maxCommits,
+				showTags: false,
+				showRemoteBranches: false,
+				includeCommitsMentionedByReflogs: false,
+				onlyFollowFirstParent: false,
+				commitOrdering: CommitOrdering.Date,
+				remotes: ['origin', 'upstream'],
+				hideRemotes: ['upstream'],
+				stashes: [],
+				simplifyByDecoration: false,
+				pathFilter: null,
+				hideBranches: [],
+				headBranch: null,
+				branchRefs: [],
+				signal: expect.anything()
+			});
+			const expectedResponse = (refreshId: number, appendFrom?: number) => ({
+				command: 'loadCommits',
+				refreshId: refreshId,
+				onlyFollowFirstParent: false,
+				commits: getCommitsResolvedValue.commits,
+				head: getCommitsResolvedValue.head,
+				tags: getCommitsResolvedValue.tags,
+				moreCommitsAvailable: getCommitsResolvedValue.moreCommitsAvailable,
+				pathFilterActive: false,
+				error: getCommitsResolvedValue.error,
+				...(appendFrom !== undefined ? { appendFrom: appendFrom } : {})
+			});
 
 			it('Should get commits (show tags)', async () => {
 				// Setup
-				const spyOnGetCommits = jest.spyOn(dataSource, 'getCommits');
-				spyOnGetCommits.mockResolvedValueOnce(getCommitsResolvedValue);
+				const spyOnGetCommitsPage = jest.spyOn(dataSource, 'getCommitsPage');
+				spyOnGetCommitsPage.mockResolvedValueOnce(getCommitsPageResolvedValue());
 
 				// Run
-				onDidReceiveMessage({
-					command: 'loadCommits',
-					repo: '/path/to/repo',
-					refreshId: 2,
-					branches: null,
-					maxCommits: 300,
-					showTags: true,
-					showRemoteBranches: false,
-					includeCommitsMentionedByReflogs: false,
-					onlyFollowFirstParent: false,
-					commitOrdering: CommitOrdering.Date,
-					remotes: ['origin', 'upstream'],
-					hideRemotes: ['upstream'],
-					...historyOptions,
-					stashes: []
-				});
+				onDidReceiveMessage({ ...loadCommitsMsg(300, 2), showTags: true });
 
 				// Assert
 				await waitForExpect(() => {
-					expect(spyOnGetCommits).toHaveBeenCalledWith('/path/to/repo', null, null, 300, true, false, false, false, CommitOrdering.Date, ['origin', 'upstream'], ['upstream'], [], false, null, [], null, []);
-					expect(messages).toStrictEqual([
-						{
-							command: 'loadCommits',
-							refreshId: 2,
-							commits: getCommitsResolvedValue.commits,
-							head: getCommitsResolvedValue.head,
-							tags: getCommitsResolvedValue.tags,
-							moreCommitsAvailable: getCommitsResolvedValue.moreCommitsAvailable,
-							onlyFollowFirstParent: false,
-							pathFilterActive: false,
-							error: getCommitsResolvedValue.error
-						}
-					]);
+					expect(spyOnGetCommitsPage).toHaveBeenCalledWith({ ...expectedQuery(300), showTags: true }, null);
+					expect(messages).toStrictEqual([expectedResponse(2)]);
 					expect(GitGraphView.currentPanel!['loadCommitsRefreshId']).toBe(2);
 				});
 			});
 
 			it('Should get commits (show remote branches)', async () => {
 				// Setup
-				const spyOnGetCommits = jest.spyOn(dataSource, 'getCommits');
-				spyOnGetCommits.mockResolvedValueOnce(getCommitsResolvedValue);
+				const spyOnGetCommitsPage = jest.spyOn(dataSource, 'getCommitsPage');
+				spyOnGetCommitsPage.mockResolvedValueOnce(getCommitsPageResolvedValue());
 
 				// Run
-				onDidReceiveMessage({
-					command: 'loadCommits',
-					repo: '/path/to/repo',
-					refreshId: 2,
-					branches: null,
-					maxCommits: 300,
-					showTags: false,
-					showRemoteBranches: true,
-					includeCommitsMentionedByReflogs: false,
-					onlyFollowFirstParent: false,
-					commitOrdering: CommitOrdering.Date,
-					remotes: ['origin', 'upstream'],
-					hideRemotes: ['upstream'],
-					...historyOptions,
-					stashes: []
-				});
+				onDidReceiveMessage({ ...loadCommitsMsg(300, 2), showRemoteBranches: true });
 
 				// Assert
 				await waitForExpect(() => {
-					expect(spyOnGetCommits).toHaveBeenCalledWith('/path/to/repo', null, null, 300, false, true, false, false, CommitOrdering.Date, ['origin', 'upstream'], ['upstream'], [], false, null, [], null, []);
-					expect(messages).toStrictEqual([
-						{
-							command: 'loadCommits',
-							refreshId: 2,
-							commits: getCommitsResolvedValue.commits,
-							head: getCommitsResolvedValue.head,
-							tags: getCommitsResolvedValue.tags,
-							moreCommitsAvailable: getCommitsResolvedValue.moreCommitsAvailable,
-							onlyFollowFirstParent: false,
-							pathFilterActive: false,
-							error: getCommitsResolvedValue.error
-						}
-					]);
+					expect(spyOnGetCommitsPage).toHaveBeenCalledWith({ ...expectedQuery(300), showRemoteBranches: true }, null);
+					expect(messages).toStrictEqual([expectedResponse(2)]);
 					expect(GitGraphView.currentPanel!['loadCommitsRefreshId']).toBe(2);
 				});
 			});
 
 			it('Should get commits (include commits mentioned by reflogs)', async () => {
 				// Setup
-				const spyOnGetCommits = jest.spyOn(dataSource, 'getCommits');
-				spyOnGetCommits.mockResolvedValueOnce(getCommitsResolvedValue);
+				const spyOnGetCommitsPage = jest.spyOn(dataSource, 'getCommitsPage');
+				spyOnGetCommitsPage.mockResolvedValueOnce(getCommitsPageResolvedValue());
 
 				// Run
-				onDidReceiveMessage({
-					command: 'loadCommits',
-					repo: '/path/to/repo',
-					refreshId: 2,
-					branches: null,
-					maxCommits: 300,
-					showTags: false,
-					showRemoteBranches: false,
-					includeCommitsMentionedByReflogs: true,
-					onlyFollowFirstParent: false,
-					commitOrdering: CommitOrdering.Date,
-					remotes: ['origin', 'upstream'],
-					hideRemotes: ['upstream'],
-					...historyOptions,
-					stashes: []
-				});
+				onDidReceiveMessage({ ...loadCommitsMsg(300, 2), includeCommitsMentionedByReflogs: true });
 
 				// Assert
 				await waitForExpect(() => {
-					expect(spyOnGetCommits).toHaveBeenCalledWith('/path/to/repo', null, null, 300, false, false, true, false, CommitOrdering.Date, ['origin', 'upstream'], ['upstream'], [], false, null, [], null, []);
-					expect(messages).toStrictEqual([
-						{
-							command: 'loadCommits',
-							refreshId: 2,
-							commits: getCommitsResolvedValue.commits,
-							head: getCommitsResolvedValue.head,
-							tags: getCommitsResolvedValue.tags,
-							moreCommitsAvailable: getCommitsResolvedValue.moreCommitsAvailable,
-							onlyFollowFirstParent: false,
-							pathFilterActive: false,
-							error: getCommitsResolvedValue.error
-						}
-					]);
+					expect(spyOnGetCommitsPage).toHaveBeenCalledWith({ ...expectedQuery(300), includeCommitsMentionedByReflogs: true }, null);
+					expect(messages).toStrictEqual([expectedResponse(2)]);
 					expect(GitGraphView.currentPanel!['loadCommitsRefreshId']).toBe(2);
 				});
 			});
 
 			it('Should get commits (only follow first parent)', async () => {
 				// Setup
-				const spyOnGetCommits = jest.spyOn(dataSource, 'getCommits');
-				spyOnGetCommits.mockResolvedValueOnce(getCommitsResolvedValue);
+				const spyOnGetCommitsPage = jest.spyOn(dataSource, 'getCommitsPage');
+				spyOnGetCommitsPage.mockResolvedValueOnce(getCommitsPageResolvedValue());
 
 				// Run
-				onDidReceiveMessage({
-					command: 'loadCommits',
-					repo: '/path/to/repo',
-					refreshId: 2,
-					branches: null,
-					maxCommits: 300,
-					showTags: false,
-					showRemoteBranches: false,
-					includeCommitsMentionedByReflogs: false,
-					onlyFollowFirstParent: true,
-					commitOrdering: CommitOrdering.Date,
-					remotes: ['origin', 'upstream'],
-					hideRemotes: ['upstream'],
-					...historyOptions,
-					stashes: []
-				});
+				onDidReceiveMessage({ ...loadCommitsMsg(300, 2), onlyFollowFirstParent: true });
 
 				// Assert
 				await waitForExpect(() => {
-					expect(spyOnGetCommits).toHaveBeenCalledWith('/path/to/repo', null, null, 300, false, false, false, true, CommitOrdering.Date, ['origin', 'upstream'], ['upstream'], [], false, null, [], null, []);
+					expect(spyOnGetCommitsPage).toHaveBeenCalledWith({ ...expectedQuery(300), onlyFollowFirstParent: true }, null);
+					expect(messages).toStrictEqual([{ ...expectedResponse(2), onlyFollowFirstParent: true }]);
+					expect(GitGraphView.currentPanel!['loadCommitsRefreshId']).toBe(2);
+				});
+			});
+
+			it('Should append the next page when the Webview extends the last page that was displayed', async () => {
+				// Setup
+				const spyOnGetCommitsPage = jest.spyOn(dataSource, 'getCommitsPage');
+				const appendablePage = commitPageCache();
+				spyOnGetCommitsPage.mockResolvedValueOnce({ ...getCommitsPageResolvedValue(), page: appendablePage });
+				spyOnGetCommitsPage.mockResolvedValueOnce(getCommitsPageAppendedValue());
+
+				// Run
+				onDidReceiveMessage(loadCommitsMsg(300, 2));
+				await waitForExpect(() => expect(messages).toHaveLength(1));
+				onDidReceiveMessage(loadCommitsMsg(400, 3, 2));
+
+				// Assert
+				await waitForExpect(() => {
+					expect(spyOnGetCommitsPage).toHaveBeenNthCalledWith(1, expectedQuery(300), null);
+					expect(spyOnGetCommitsPage).toHaveBeenNthCalledWith(2, expectedQuery(400), appendablePage);
 					expect(messages).toStrictEqual([
+						expectedResponse(2),
 						{
 							command: 'loadCommits',
-							refreshId: 2,
-							commits: getCommitsResolvedValue.commits,
+							refreshId: 3,
+							onlyFollowFirstParent: false,
+							commits: [],
 							head: getCommitsResolvedValue.head,
 							tags: getCommitsResolvedValue.tags,
-							moreCommitsAvailable: getCommitsResolvedValue.moreCommitsAvailable,
-							onlyFollowFirstParent: true,
+							moreCommitsAvailable: true,
 							pathFilterActive: false,
-							error: getCommitsResolvedValue.error
+							error: null,
+							appendFrom: 2
 						}
 					]);
-					expect(GitGraphView.currentPanel!['loadCommitsRefreshId']).toBe(2);
+					expect(GitGraphView.currentPanel!['commitsPageCache']).toStrictEqual({ repo: '/path/to/repo', refreshId: 3, page: getCommitsPageAppendedValue().page });
+				});
+			});
+
+			it('Shouldn\'t append when the Webview doesn\'t extend the last page that was displayed', async () => {
+				// Setup
+				const spyOnGetCommitsPage = jest.spyOn(dataSource, 'getCommitsPage');
+				spyOnGetCommitsPage.mockResolvedValueOnce(getCommitsPageResolvedValue());
+				spyOnGetCommitsPage.mockResolvedValueOnce(getCommitsPageResolvedValue());
+
+				// Run
+				onDidReceiveMessage(loadCommitsMsg(300, 2));
+				await waitForExpect(() => expect(messages).toHaveLength(1));
+				onDidReceiveMessage(loadCommitsMsg(400, 3, 1));
+
+				// Assert
+				await waitForExpect(() => {
+					expect(spyOnGetCommitsPage).toHaveBeenNthCalledWith(2, expectedQuery(400), null);
+					expect(messages).toStrictEqual([expectedResponse(2), expectedResponse(3)]);
+				});
+			});
+
+			it('Shouldn\'t append when the size of the window isn\'t increased', async () => {
+				// Setup
+				const spyOnGetCommitsPage = jest.spyOn(dataSource, 'getCommitsPage');
+				spyOnGetCommitsPage.mockResolvedValueOnce(getCommitsPageResolvedValue());
+				spyOnGetCommitsPage.mockResolvedValueOnce(getCommitsPageResolvedValue());
+
+				// Run
+				onDidReceiveMessage(loadCommitsMsg(300, 2));
+				await waitForExpect(() => expect(messages).toHaveLength(1));
+				onDidReceiveMessage(loadCommitsMsg(300, 3, 2));
+
+				// Assert
+				await waitForExpect(() => {
+					expect(spyOnGetCommitsPage).toHaveBeenNthCalledWith(2, expectedQuery(300), null);
+					expect(messages).toStrictEqual([expectedResponse(2), expectedResponse(3)]);
+				});
+			});
+
+			it('Should cancel a loadCommits request that is superseded by a newer request', async () => {
+				// Setup
+				const spyOnGetCommitsPage = jest.spyOn(dataSource, 'getCommitsPage');
+				spyOnGetCommitsPage.mockImplementationOnce(getCommitsPagePendingValue);
+				spyOnGetCommitsPage.mockResolvedValueOnce(getCommitsPageResolvedValue());
+
+				// Run
+				onDidReceiveMessage(loadCommitsMsg(300, 2));
+				const supersededSignal = (spyOnGetCommitsPage.mock.calls[0][0] as CommitsQuery).signal!;
+				expect(supersededSignal.aborted).toBe(false);
+				onDidReceiveMessage(loadCommitsMsg(300, 3));
+
+				// Assert
+				await waitForExpect(() => {
+					expect(supersededSignal.aborted).toBe(true);
+					expect(messages).toStrictEqual([expectedResponse(3)]);
+				});
+			});
+
+			it('Should cancel the queries of a loadCommits request when the repository changes', async () => {
+				// Setup
+				const spyOnGetCommitsPage = jest.spyOn(dataSource, 'getCommitsPage');
+				const spyOnGetRepoInfo = jest.spyOn(dataSource, 'getRepoInfo');
+				const spyOnSetLastActiveRepo = jest.spyOn(extensionState, 'setLastActiveRepo');
+				const spyOnRepoFileWatcherStart = jest.spyOn(GitGraphView.currentPanel!['repoFileWatcher'], 'start');
+				spyOnGetCommitsPage.mockImplementationOnce(getCommitsPagePendingValue);
+				spyOnGetRepoInfo.mockResolvedValueOnce({ branches: ['master'], head: 'master', remotes: [], stashes: [], error: null });
+				spyOnGetRepoInfo.mockResolvedValueOnce({ branches: ['master'], head: 'master', remotes: [], stashes: [], error: null });
+				spyOnSetLastActiveRepo.mockImplementation(() => { });
+				spyOnRepoFileWatcherStart.mockImplementation(() => { });
+
+				// Run
+				onDidReceiveMessage({ command: 'loadRepoInfo', repo: '/path/to/repo', refreshId: 1, showRemoteBranches: false, simplifyByDecoration: false, showStashes: false, hideRemotes: [] });
+				await waitForExpect(() => expect(messages).toHaveLength(1));
+				onDidReceiveMessage(loadCommitsMsg(300, 2));
+				const inFlightSignal = (spyOnGetCommitsPage.mock.calls[0][0] as CommitsQuery).signal!;
+				expect(inFlightSignal.aborted).toBe(false);
+				onDidReceiveMessage({ command: 'loadRepoInfo', repo: '/path/to/other-repo', refreshId: 1, showRemoteBranches: false, simplifyByDecoration: false, showStashes: false, hideRemotes: [] });
+
+				// Assert
+				await waitForExpect(() => {
+					expect(inFlightSignal.aborted).toBe(true);
+					expect(messages).toHaveLength(2);
+					expect(messages.filter((message) => message.command === 'loadCommits')).toStrictEqual([]);
+					expect(GitGraphView.currentPanel!['commitsPageCache']).toBeNull();
+				});
+			});
+
+			it('Should drop completed queries on disposal without cancelling another view', async () => {
+				const panel = GitGraphView.currentPanel!;
+				const sendMessage = jest.fn();
+				const other: GitGraphView = Object.assign(Object.create(GitGraphView.prototype), panel, { sendMessage, queries: new Map() });
+				const pages = jest.spyOn(dataSource, 'getCommitsPage').mockResolvedValue(getCommitsPageResolvedValue());
+				jest.spyOn(dataSource, 'searchHistory').mockResolvedValue({ entries: [], more: false, error: null });
+
+				// Dispose after the promises resolve but before their continuations run.
+				const first = panel['respondToMessage'](loadCommitsMsg(300, 2));
+				const search = panel['respondToMessage']({ command: 'searchHistory', repo: '/path/to/repo', requestId: 8, query: '', path: '', offset: 0, followFrom: null });
+				const second = other['respondToMessage'](loadCommitsMsg(300, 2));
+				panel.dispose();
+				await Promise.all([first, search, second]);
+
+				expect(pages.mock.calls[0][0].signal!.aborted).toBe(true);
+				expect(pages.mock.calls[1][0].signal!.aborted).toBe(false);
+				expect(messages).toStrictEqual([]);
+				expect(panel['commitsPageCache']).toBeNull();
+				expect(sendMessage).toHaveBeenCalledWith(expectedResponse(2));
+			});
+
+			it('Should cancel a loadCommits request when the view is disposed', async () => {
+				// Setup
+				const spyOnGetCommitsPage = jest.spyOn(dataSource, 'getCommitsPage');
+				spyOnGetCommitsPage.mockImplementationOnce(getCommitsPagePendingValue);
+
+				// Run
+				onDidReceiveMessage(loadCommitsMsg(300, 2));
+				const inFlightSignal = (spyOnGetCommitsPage.mock.calls[0][0] as CommitsQuery).signal!;
+				GitGraphView.currentPanel!.dispose();
+
+				// Assert
+				await waitForExpect(() => {
+					expect(inFlightSignal.aborted).toBe(true);
+					expect(messages).toStrictEqual([]);
+				});
+			});
+
+			it('Shouldn\'t cancel a loadCommits request when another command is run', async () => {
+				// Setup
+				const spyOnGetCommitsPage = jest.spyOn(dataSource, 'getCommitsPage');
+				const spyOnFetch = jest.spyOn(dataSource, 'fetch');
+				spyOnGetCommitsPage.mockImplementationOnce(getCommitsPagePendingValue);
+				spyOnFetch.mockResolvedValueOnce(null);
+
+				// Run
+				onDidReceiveMessage(loadCommitsMsg(300, 2));
+				const inFlightSignal = (spyOnGetCommitsPage.mock.calls[0][0] as CommitsQuery).signal!;
+				onDidReceiveMessage({ command: 'fetch', repo: '/path/to/repo', name: null, prune: false, pruneTags: false });
+
+				// Assert
+				await waitForExpect(() => {
+					expect(messages).toStrictEqual([{ command: 'fetch', error: null }]);
+					expect(inFlightSignal.aborted).toBe(false);
 				});
 			});
 		});
@@ -2567,6 +2717,64 @@ describe('GitGraphView', () => {
 							repo: '/path/to/repo',
 							config: getConfigResolvedValue.config,
 							error: getConfigResolvedValue.error
+						}
+					]);
+				});
+			});
+		});
+
+		describe('loadPaths', () => {
+			it('Should get the tracked file paths of a repository', async () => {
+				// Setup
+				const getTrackedFilePathsResolvedValue = { paths: ['README.md', 'src/index.ts', 'src/utils/one file.ts'], error: null };
+				const spyOnGetTrackedFilePaths = jest.spyOn(dataSource, 'getTrackedFilePaths');
+				spyOnGetTrackedFilePaths.mockResolvedValueOnce(getTrackedFilePathsResolvedValue);
+
+				// Run
+				onDidReceiveMessage({
+					command: 'loadPaths',
+					repo: '/path/to/repo',
+					requestId: 5
+				});
+
+				// Assert
+				await waitForExpect(() => {
+					expect(spyOnGetTrackedFilePaths).toHaveBeenCalledWith('/path/to/repo');
+					expect(messages).toStrictEqual([
+						{
+							command: 'loadPaths',
+							repo: '/path/to/repo',
+							requestId: 5,
+							paths: getTrackedFilePathsResolvedValue.paths,
+							error: null
+						}
+					]);
+				});
+			});
+
+			it('Should respond with the error when the tracked file paths could not be loaded', async () => {
+				// Setup
+				const getTrackedFilePathsResolvedValue = { paths: [], error: 'error message' };
+				const spyOnGetTrackedFilePaths = jest.spyOn(dataSource, 'getTrackedFilePaths');
+				spyOnGetTrackedFilePaths.mockResolvedValueOnce(getTrackedFilePathsResolvedValue);
+
+				// Run
+				onDidReceiveMessage({
+					command: 'loadPaths',
+					repo: '/path/to/repo',
+					requestId: 6
+				});
+
+				// Assert
+				await waitForExpect(() => {
+					expect(spyOnGetTrackedFilePaths).toHaveBeenCalledWith('/path/to/repo');
+					expect(messages).toStrictEqual([
+						{
+							command: 'loadPaths',
+							repo: '/path/to/repo',
+							requestId: 6,
+							paths: [],
+							error: 'error message'
 						}
 					]);
 				});
@@ -3160,6 +3368,328 @@ describe('GitGraphView', () => {
 			});
 		});
 
+		describe('searchHistory', () => {
+			it('Should search the history of the repository', async () => {
+				// Setup
+				const searchHistoryResolvedValue = {
+					entries: [
+						{
+							hash: '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b',
+							message: 'Commit Message 1',
+							author: 'Test Name',
+							date: 1587559258,
+							path: null
+						}
+					],
+					more: true,
+					error: null
+				};
+				const spyOnSearchHistory = jest.spyOn(dataSource, 'searchHistory');
+				spyOnSearchHistory.mockResolvedValueOnce(searchHistoryResolvedValue);
+
+				// Run
+				onDidReceiveMessage({
+					command: 'searchHistory',
+					repo: '/path/to/repo',
+					requestId: 7,
+					query: 'Commit Message',
+					path: '',
+					offset: 50,
+					followFrom: null
+				});
+
+				// Assert
+				await waitForExpect(() => {
+					expect(spyOnSearchHistory).toHaveBeenCalledWith('/path/to/repo', 'Commit Message', '', 50, null, expect.anything());
+					expect(messages).toStrictEqual([
+						{
+							command: 'searchHistory',
+							repo: '/path/to/repo',
+							requestId: 7,
+							entries: searchHistoryResolvedValue.entries,
+							more: true,
+							error: null
+						}
+					]);
+				});
+			});
+
+			it('Should search the history of a file from a revision', async () => {
+				// Setup
+				const searchHistoryResolvedValue = {
+					entries: [
+						{
+							hash: '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b',
+							message: 'Commit Message 1',
+							author: 'Test Name',
+							date: 1587559258,
+							path: 'old name.txt'
+						}
+					],
+					more: false,
+					error: 'error message'
+				};
+				const spyOnSearchHistory = jest.spyOn(dataSource, 'searchHistory');
+				spyOnSearchHistory.mockResolvedValueOnce(searchHistoryResolvedValue);
+
+				// Run
+				onDidReceiveMessage({
+					command: 'searchHistory',
+					repo: '/path/to/repo',
+					requestId: 8,
+					query: '',
+					path: 'new name.txt',
+					offset: 0,
+					followFrom: 'HEAD'
+				});
+
+				// Assert
+				await waitForExpect(() => {
+					expect(spyOnSearchHistory).toHaveBeenCalledWith('/path/to/repo', '', 'new name.txt', 0, 'HEAD', expect.anything());
+					expect(messages).toStrictEqual([
+						{
+							command: 'searchHistory',
+							repo: '/path/to/repo',
+							requestId: 8,
+							entries: searchHistoryResolvedValue.entries,
+							more: false,
+							error: 'error message'
+						}
+					]);
+				});
+			});
+
+			it('Should cancel a searchHistory request that is superseded by a newer request', async () => {
+				// Setup
+				const spyOnSearchHistory = jest.spyOn(dataSource, 'searchHistory');
+				let supersededSignal: AbortSignal;
+				spyOnSearchHistory.mockImplementationOnce((...args) => {
+					const signal = args[5] as AbortSignal;
+					supersededSignal = signal;
+					return new Promise<never>((_, reject) => signal.addEventListener('abort', () => reject(new Error(GIT_QUERY_CANCELLED_MSG))));
+				});
+				spyOnSearchHistory.mockResolvedValueOnce({ entries: [], more: false, error: null });
+
+				// Run
+				onDidReceiveMessage({ command: 'searchHistory', repo: '/path/to/repo', requestId: 8, query: '', path: '', offset: 0, followFrom: null });
+				expect(supersededSignal!.aborted).toBe(false);
+				onDidReceiveMessage({ command: 'searchHistory', repo: '/path/to/repo', requestId: 9, query: '', path: '', offset: 50, followFrom: null });
+
+				// Assert
+				await waitForExpect(() => {
+					expect(supersededSignal!.aborted).toBe(true);
+					expect(messages).toStrictEqual([
+						{
+							command: 'searchHistory',
+							repo: '/path/to/repo',
+							requestId: 9,
+							entries: [],
+							more: false,
+							error: null
+						}
+					]);
+				});
+			});
+		});
+
+		describe('findCommits', () => {
+			// The graph query that the Webview searches when it sends a "Find" request.
+			const findCommitsMsg = (requestId: number, overrides: Partial<RequestFindCommits> = {}): RequestFindCommits => ({
+				command: 'findCommits',
+				repo: '/path/to/repo',
+				requestId: requestId,
+				graph: {
+					command: 'loadCommits',
+					repo: '/path/to/repo',
+					refreshId: 3,
+					branches: null,
+					authors: null,
+					maxCommits: 300,
+					showTags: false,
+					showRemoteBranches: false,
+					simplifyByDecoration: false,
+					includeCommitsMentionedByReflogs: false,
+					onlyFollowFirstParent: false,
+					commitOrdering: CommitOrdering.Date,
+					remotes: ['origin'],
+					hideRemotes: [],
+					hideBranches: [],
+					headBranch: 'main',
+					branchRefs: ['refs/heads/main'],
+					stashes: [],
+					pathFilter: null
+				},
+				query: 'Commit Message',
+				caseSensitive: false,
+				regex: false,
+				...overrides
+			});
+			// A query that is still in progress, which rejects when it is cancelled (as the DataSource does).
+			const pendingFindCommits = (spyOnFindCommits: jest.SpyInstance, onSignal: { (signal: AbortSignal): void }) => {
+				spyOnFindCommits.mockImplementationOnce((...args) => {
+					const signal = args[4] as AbortSignal;
+					onSignal(signal);
+					return new Promise<never>((_, reject) => signal.addEventListener('abort', () => reject(new Error(GIT_QUERY_CANCELLED_MSG))));
+				});
+			};
+			// Wait for the responses of the queries that were cancelled to be discarded.
+			const waitForNoResponse = async () => {
+				await new Promise((resolve) => setTimeout(resolve, 50));
+				expect(messages).toStrictEqual([]);
+			};
+
+			it('Should find the commits of the graph that match the keyword', async () => {
+				// Setup
+				const matches = [
+					{ hash: '1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b', count: 12 },
+					{ hash: '2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c', count: 44 }
+				];
+				const spyOnFindCommits = jest.spyOn(dataSource, 'findCommits');
+				spyOnFindCommits.mockResolvedValueOnce({ matches: matches, error: null });
+
+				// Run
+				const msg = findCommitsMsg(7, { query: 'Commit Message', caseSensitive: true, regex: true });
+				onDidReceiveMessage(msg);
+
+				// Assert
+				await waitForExpect(() => {
+					expect(spyOnFindCommits).toHaveBeenCalledWith(msg.graph, 'Commit Message', true, true, expect.anything());
+					expect(messages).toStrictEqual([
+						{
+							command: 'findCommits',
+							repo: '/path/to/repo',
+							requestId: 7,
+							matches: matches,
+							error: null
+						}
+					]);
+				});
+			});
+
+			it('Should respond with the error when the keyword is not a valid regular expression', async () => {
+				// Setup
+				const spyOnFindCommits = jest.spyOn(dataSource, 'findCommits');
+				spyOnFindCommits.mockResolvedValueOnce({ matches: [], error: 'Invalid regular expression: invalid pattern' });
+
+				// Run
+				onDidReceiveMessage(findCommitsMsg(7, { query: '([a-z', regex: true }));
+
+				// Assert
+				await waitForExpect(() => {
+					expect(messages).toStrictEqual([
+						{
+							command: 'findCommits',
+							repo: '/path/to/repo',
+							requestId: 7,
+							matches: [],
+							error: 'Invalid regular expression: invalid pattern'
+						}
+					]);
+				});
+			});
+
+			it('Should cancel a findCommits query that is superseded by a newer query', async () => {
+				// Setup
+				const spyOnFindCommits = jest.spyOn(dataSource, 'findCommits');
+				let supersededSignal: AbortSignal;
+				pendingFindCommits(spyOnFindCommits, (signal) => supersededSignal = signal);
+				spyOnFindCommits.mockResolvedValueOnce({ matches: [], error: null });
+
+				// Run
+				onDidReceiveMessage(findCommitsMsg(7));
+				expect(supersededSignal!.aborted).toBe(false);
+				onDidReceiveMessage(findCommitsMsg(8));
+
+				// Assert
+				await waitForExpect(() => {
+					expect(supersededSignal!.aborted).toBe(true);
+					expect(messages).toStrictEqual([
+						{
+							command: 'findCommits',
+							repo: '/path/to/repo',
+							requestId: 8,
+							matches: [],
+							error: null
+						}
+					]);
+				});
+			});
+
+			it('Should cancel a findCommits query only when the provided request ID matches', async () => {
+				// Setup
+				const spyOnFindCommits = jest.spyOn(dataSource, 'findCommits');
+				let signal: AbortSignal;
+				pendingFindCommits(spyOnFindCommits, (querySignal) => signal = querySignal);
+
+				// Run
+				onDidReceiveMessage(findCommitsMsg(7));
+				onDidReceiveMessage({ command: 'cancelFindCommits', repo: '/path/to/repo', requestId: 6 });
+
+				// Assert
+				expect(signal!.aborted).toBe(false);
+				onDidReceiveMessage({ command: 'cancelFindCommits', repo: '/path/to/repo', requestId: 7 });
+				expect(signal!.aborted).toBe(true);
+				// The Webview isn't waiting for the response of a cancelled query, so it isn't sent.
+				await waitForNoResponse();
+			});
+
+			it('Should cancel a findCommits query when the repository is switched', async () => {
+				// Setup
+				const spyOnFindCommits = jest.spyOn(dataSource, 'findCommits');
+				let signal: AbortSignal;
+				pendingFindCommits(spyOnFindCommits, (querySignal) => signal = querySignal);
+				const spyOnGetRepoInfo = jest.spyOn(dataSource, 'getRepoInfo');
+				spyOnGetRepoInfo.mockResolvedValueOnce({ branches: [], head: null, remotes: [], stashes: [], error: null });
+				jest.spyOn(extensionState, 'setLastActiveRepo').mockImplementationOnce(() => { });
+				jest.spyOn(GitGraphView.currentPanel!['repoFileWatcher'], 'start').mockImplementationOnce(() => { });
+
+				// Run
+				onDidReceiveMessage(findCommitsMsg(7));
+				onDidReceiveMessage({
+					command: 'loadRepoInfo',
+					repo: '/path/to/other-repo',
+					refreshId: 0,
+					showRemoteBranches: false,
+					showStashes: false,
+					simplifyByDecoration: false,
+					hideRemotes: []
+				});
+
+				// Assert
+				expect(signal!.aborted).toBe(true);
+				await new Promise((resolve) => setTimeout(resolve, 50));
+				expect(messages.filter((msg) => msg.command === 'findCommits')).toStrictEqual([]);
+			});
+
+			it('Should cancel a findCommits query when the view is hidden', async () => {
+				// Setup
+				const spyOnFindCommits = jest.spyOn(dataSource, 'findCommits');
+				let signal: AbortSignal;
+				pendingFindCommits(spyOnFindCommits, (querySignal) => signal = querySignal);
+
+				// Run
+				onDidReceiveMessage(findCommitsMsg(7));
+				vscode.getMockedWebviewPanel(0).mocks.panel.setVisibility(false);
+
+				// Assert
+				expect(signal!.aborted).toBe(true);
+			});
+
+			it('Should cancel a findCommits query when the view is disposed', async () => {
+				// Setup
+				const spyOnFindCommits = jest.spyOn(dataSource, 'findCommits');
+				let signal: AbortSignal;
+				pendingFindCommits(spyOnFindCommits, (querySignal) => signal = querySignal);
+
+				// Run
+				onDidReceiveMessage(findCommitsMsg(7));
+				GitGraphView.currentPanel!.dispose();
+
+				// Assert
+				expect(signal!.aborted).toBe(true);
+			});
+		});
+
 		describe('resetFileToRevision', () => {
 			it('Should reset the file to a revision', async () => {
 				// Setup
@@ -3736,6 +4266,7 @@ describe('GitGraphView', () => {
 			// Assert
 			const mockedWebviewPanel = vscode.getMockedWebviewPanel(0);
 			expect(mockedWebviewPanel.panel.webview.html).toContain('<div id="view" tabindex="-1">');
+			expect(mockedWebviewPanel.panel.webview.html).toContain('title="Filter by files, folders or patterns"');
 			expect(mockedWebviewPanel.panel.webview.html).toContain('<script nonce="1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d">');
 			expect(mockedWebviewPanel.panel.webview.html).toContain('<script nonce="1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d" src="vscode-webview-resource://file///path/to/extension/media/out.min.js"></script>');
 			expect(spyOnIsAvatarStorageAvailable).not.toHaveBeenCalled();

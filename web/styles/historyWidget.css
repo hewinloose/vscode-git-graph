@@ -1,0 +1,65 @@
+#historyWidget header, .historyRow {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 6px;
+}
+#historyWidget {
+	width: min(620px, 90vw);
+	max-height: 80vh;
+	padding: 0;
+	border: 1px solid var(--vscode-widget-border, rgba(128,128,128,.5));
+	border-radius: 5px;
+	background: var(--vscode-editorWidget-background, var(--vscode-editor-background));
+	color: var(--vscode-foreground);
+	box-shadow: 0 4px 16px var(--vscode-widget-shadow);
+	overflow-wrap: anywhere;
+}
+#historyWidget::backdrop { background: rgba(0,0,0,.35); }
+#historyWidget header {
+	position: sticky;
+	top: 0;
+	background: inherit;
+	padding: 8px 12px;
+	border-bottom: 1px solid var(--vscode-panel-border);
+}
+#historyWidget header span { flex: 1 1 180px; }
+#historyWidget header button:last-child {
+	font-size: 16px;
+	padding: 0;
+	width: 24px;
+	height: 24px;
+	border-radius: 50%;
+}
+#historyWidget .historyContent { padding: 12px; }
+.historyContent { line-height: normal; white-space: normal; overflow-wrap: anywhere; }
+.historyRow { margin-bottom: 6px; }
+#historyWidget header button, .historyContent button {
+	font: 13px var(--vscode-font-family);
+	padding: 4px 8px;
+	border: 0;
+	border-radius: 11px;
+	color: var(--vscode-button-secondaryForeground);
+	background: var(--vscode-button-secondaryBackground);
+	cursor: pointer;
+}
+#historyWidget header button:hover:enabled, .historyContent button:hover:enabled { background: var(--vscode-button-secondaryHoverBackground); }
+#historyWidget button:disabled { opacity: .5; cursor: default; }
+#historyWidget :focus-visible, .historyContent :focus-visible { outline: 1px solid var(--vscode-focusBorder); }
+.historyContent .historyLink {
+	flex: 1 1 140px;
+	min-width: 0;
+	border-radius: 4px;
+	background: transparent;
+	color: var(--vscode-textLink-foreground);
+	text-align: left;
+	overflow-wrap: anywhere;
+}
+.historyContent small, .historyContent [role=status] {
+	display: block;
+	white-space: pre-wrap;
+	color: var(--vscode-descriptionForeground);
+	margin: 4px 0;
+}
+#historyWidget input[type=checkbox] { position: static; width: 14px; height: 14px; opacity: 1; cursor: pointer; }
+.vscode-dark #historyWidget input { color-scheme: dark; }

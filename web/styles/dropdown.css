@@ -177,10 +177,104 @@ body.vscode-high-contrast .dropdownOption:hover{
 	color:var(--vscode-menu-foreground);
 }
 
+#pathFilterDropdown .dropdownMenu{
+	width:min(336px, 48vw);
+	box-sizing:border-box;
+	border-radius:6px;
+	box-shadow:0 2px 8px var(--vscode-widget-shadow);
+}
+#pathFilterDropdown .dropdownFilter{
+	display:flex;
+	align-items:center;
+	gap:4px;
+	padding:6px;
+}
+#pathFilterDropdown .dropdownFilterInput{
+	min-width:0;
+	border-radius:13px;
+	padding:4px 10px;
+	background:var(--vscode-input-background);
+	color:var(--vscode-input-foreground);
+}
+#pathFilterDropdown .dropdownFilter button{
+	flex:none;
+	display:grid;
+	place-items:center;
+	width:24px;
+	height:24px;
+	padding:0;
+	border:none;
+	border-radius:50%;
+	background:transparent;
+	color:inherit;
+	cursor:pointer;
+}
+#pathFilterDropdown .dropdownFilter button:first-of-type{
+	background:var(--vscode-button-background);
+	color:var(--vscode-button-foreground);
+}
+#pathFilterDropdown .dropdownFilter button:hover{
+	background:var(--vscode-toolbar-hoverBackground, rgba(128,128,128,.2));
+	color:inherit;
+}
+#pathFilterDropdown .dropdownFilter svg{
+	width:14px;
+	height:14px;
+	fill:currentColor;
+}
+#controls #pathFilterDropdown :focus-visible{
+	outline:1px solid var(--vscode-focusBorder);
+	outline-offset:-1px;
+}
+#pathFilterDropdown .dropdownFilterInput:invalid{
+	border-color:var(--vscode-inputValidation-errorBorder);
+}
+
 .dropdownNoResults{
 	position:relative;
 	padding:4px 10px;
 	-webkit-user-select:none;
 	user-select:none;
 	font-style:italic;
+}
+
+#pathFilterDropdown.dropdownOpen .dropdownMenu{
+	display:flex;
+	flex-direction:column;
+	width:min(336px, calc(100vw - 12px));
+}
+#pathFilterDropdown .dropdownFilter,
+#pathFilterDropdown .pathSuggestionStatus{
+	flex:none;
+}
+#pathFilterDropdown .dropdownOptions{
+	display:none;
+}
+#pathSuggestions{
+	overflow-y:auto;
+	overscroll-behavior:contain;
+}
+#pathSuggestions:not(:empty){
+	border-top:1px solid var(--vscode-menu-separatorBackground, rgba(128,128,128,.3));
+}
+#pathSuggestions [role=option]{
+	overflow:hidden;
+	text-overflow:ellipsis;
+	white-space:pre;
+	padding:3px 10px;
+	cursor:pointer;
+	user-select:none;
+}
+#pathSuggestions [role=option]:hover,
+#pathSuggestions [aria-selected=true]{
+	background:var(--vscode-menu-selectionBackground, var(--vscode-list-activeSelectionBackground));
+	color:var(--vscode-menu-selectionForeground, var(--vscode-list-activeSelectionForeground));
+	outline:1px solid var(--vscode-menu-selectionBorder, transparent);
+	outline-offset:-1px;
+}
+.pathSuggestionStatus:not(:empty){
+	padding:3px 10px;
+	font-size:12px;
+	color:var(--vscode-descriptionForeground);
+	white-space:normal;
 }

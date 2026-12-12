@@ -2,12 +2,12 @@ import * as path from 'path';
 import * as vscode from 'vscode';
 import { AvatarManager } from './avatarManager';
 import { getConfig } from './config';
-import { DataSource, GitConfigKey } from './dataSource';
+import { CommitPageCache, CommitsPage, CommitsQuery, DataSource, GitConfigKey } from './dataSource';
 import { ExtensionState } from './extensionState';
 import { Logger } from './logger';
 import { RepoFileWatcher } from './repoFileWatcher';
 import { RepoManager } from './repoManager';
-import { ErrorInfo, GitConfigLocation, GitGraphViewInitialState, GitPushBranchMode, GitRepoSet, LoadGitGraphViewTo, RequestDropCommits, RequestMessage, RequestSquashCommits, ResponseMessage } from './types';
+import { ErrorInfo, FindCommitMatch, GitConfigLocation, GitGraphViewInitialState, GitPushBranchMode, GitRepoSet, HistoryEntry, LoadGitGraphViewTo, RequestDropCommits, RequestMessage, RequestSquashCommits, ResponseMessage } from './types';
 import { UNABLE_TO_FIND_GIT_MSG, UNCOMMITTED, archive, copyFilePathToClipboard, copyToClipboard, createPullRequest, getNonce, getPathFromUri, openExtensionSettings, openExternalUrl, openFile, pathWithTrailingSlash, showErrorMessage, viewDiff, viewDiffWithWorkingFile, viewFileAtRevision, viewScm } from './utils';
 import { Disposable, toDisposable } from './utils/disposable';
 
@@ -29,6 +29,12 @@ export abstract class BaseGitGraphView extends Disposable {
 
 	private loadRepoInfoRefreshId: number = 0;
 	private loadCommitsRefreshId: number = 0;
+	// The request ID of the most recent "Find" query of this view, used to discard the responses of queries that have
+	// been superseded by a newer one.
+	private findCommitsRequestId: number = 0;
+	private readonly queries = new Map<'loadCommits' | 'findCommits' | 'searchHistory', AbortController>();
+	// The page of commits that was last successfully displayed by this view, from which the next page can be appended.
+	private commitsPageCache: { readonly repo: string, readonly refreshId: number, readonly page: CommitPageCache } | null = null;
 
 	/**
 	 * Get the webview instance.
@@ -110,6 +116,7 @@ export abstract class BaseGitGraphView extends Disposable {
 			// Dispose Git Graph View resources when disposed
 			toDisposable(() => {
 				this.repoFileWatcher.stop();
+				this.cancelInFlightQueries();
 			})
 		);
 
@@ -128,6 +135,7 @@ export abstract class BaseGitGraphView extends Disposable {
 			if (visible) {
 				this.update();
 			} else {
+				this.cancelInFlightQueries();
 				this.currentRepo = null;
 				this.repoFileWatcher.stop();
 			}
@@ -148,6 +156,26 @@ export abstract class BaseGitGraphView extends Disposable {
 		} else {
 			this.loadViewTo = loadViewTo;
 		}
+	}
+
+	private beginQuery(kind: 'loadCommits' | 'findCommits' | 'searchHistory') {
+		this.queries.get(kind)?.abort();
+		const controller = new AbortController();
+		this.queries.set(kind, controller);
+		return controller;
+	}
+
+	private finishQuery(controller: AbortController) {
+		// A superseded request can finish after its replacement has started.
+		for (const [kind, active] of this.queries) {
+			if (active === controller) this.queries.delete(kind);
+		}
+	}
+
+	private cancelInFlightQueries() {
+		for (const controller of this.queries.values()) controller.abort();
+		this.queries.clear();
+		this.commitsPageCache = null;
 	}
 
 	/**
@@ -190,6 +218,9 @@ export abstract class BaseGitGraphView extends Disposable {
 					command: 'branchFromStash',
 					error: await this.dataSource.branchFromStash(msg.repo, msg.selector, msg.branchName)
 				});
+				break;
+			case 'cancelFindCommits':
+				if (msg.requestId === this.findCommitsRequestId) this.queries.get('findCommits')?.abort();
 				break;
 			case 'checkoutBranch':
 				errorInfos = [await this.dataSource.checkoutBranch(msg.repo, msg.branchName, msg.remoteBranch)];
@@ -402,15 +433,115 @@ export abstract class BaseGitGraphView extends Disposable {
 					error: await this.dataSource.fetchIntoLocalBranch(msg.repo, msg.remote, msg.remoteBranch, msg.localBranch, msg.force)
 				});
 				break;
-			case 'loadCommits':
+			case 'findCommits': {
+				// A newer query supersedes the query that is still in progress, so that the Git subprocess of a query
+				// that the Webview is no longer waiting for is terminated.
+				this.findCommitsRequestId = msg.requestId;
+				const abortController = this.beginQuery('findCommits');
+
+				let result: { matches: FindCommitMatch[], error: ErrorInfo } | null;
+				try {
+					result = await this.dataSource.findCommits(msg.graph, msg.query, msg.caseSensitive, msg.regex, abortController.signal);
+				} catch (error) {
+					if (abortController.signal.aborted) {
+						// The request was superseded or cancelled, so the Webview isn't waiting for a response.
+						result = null;
+					} else {
+						result = { matches: [], error: String(error) };
+					}
+				} finally {
+					this.finishQuery(abortController);
+				}
+
+				// Don't respond if the Webview has made a newer query since this request was made.
+				if (result !== null && this.findCommitsRequestId !== msg.requestId) {
+					this.logger.log('Ignored a superseded "findCommits" response.');
+					result = null;
+				}
+				if (result === null || abortController.signal.aborted) break;
+
+				this.sendMessage({
+					command: 'findCommits',
+					repo: msg.repo,
+					requestId: msg.requestId,
+					matches: result.matches,
+					error: result.error
+				});
+				break;
+			}
+			case 'loadCommits': {
 				this.loadCommitsRefreshId = msg.refreshId;
+				const abortController = this.beginQuery('loadCommits');
+
+				// Only append to the page when the Webview is extending the load that it is displaying, and that load
+				// increased the size of the window.
+				const cached = this.commitsPageCache;
+				const appendTo = msg.appendFrom !== undefined && cached !== null && cached.repo === msg.repo
+					&& cached.refreshId === msg.appendFrom && msg.maxCommits > cached.page.count
+					? cached.page
+					: null;
+				const query: CommitsQuery = {
+					repo: msg.repo,
+					branches: msg.branches,
+					authors: msg.authors,
+					maxCommits: msg.maxCommits,
+					showTags: msg.showTags,
+					showRemoteBranches: msg.showRemoteBranches,
+					includeCommitsMentionedByReflogs: msg.includeCommitsMentionedByReflogs,
+					onlyFollowFirstParent: msg.onlyFollowFirstParent,
+					commitOrdering: msg.commitOrdering,
+					remotes: msg.remotes,
+					hideRemotes: msg.hideRemotes,
+					stashes: msg.stashes,
+					simplifyByDecoration: msg.simplifyByDecoration,
+					pathFilter: msg.pathFilter,
+					hideBranches: msg.hideBranches,
+					headBranch: msg.headBranch,
+					branchRefs: msg.branchRefs,
+					signal: abortController.signal
+				};
+
+				let result: CommitsPage | null;
+				try {
+					result = await this.dataSource.getCommitsPage(query, appendTo);
+				} catch (error) {
+					if (abortController.signal.aborted) {
+						// The request was superseded, so the Webview isn't waiting for a response.
+						result = null;
+					} else {
+						result = { commits: [], head: null, tags: [], moreCommitsAvailable: false, error: String(error), pathFilterActive: false, page: null, isDelta: false, staleReason: null };
+					}
+				} finally {
+					this.finishQuery(abortController);
+				}
+
+				// Don't respond if the Webview has requested newer commits since this request was made.
+				if (result !== null && this.loadCommitsRefreshId !== msg.refreshId) {
+					this.logger.log('Ignored a superseded "loadCommits" response.');
+					result = null;
+				}
+
+				if (result === null || abortController.signal.aborted) break;
+
+				// A failed load leaves the previously displayed page as the target that the Webview can append to.
+				if (result.error === null) {
+					this.commitsPageCache = result.page !== null ? { repo: msg.repo, refreshId: msg.refreshId, page: result.page } : null;
+				}
+
 				this.sendMessage({
 					command: 'loadCommits',
 					refreshId: msg.refreshId,
 					onlyFollowFirstParent: msg.onlyFollowFirstParent,
-					...await this.dataSource.getCommits(msg.repo, msg.branches, msg.authors, msg.maxCommits, msg.showTags, msg.showRemoteBranches, msg.includeCommitsMentionedByReflogs, msg.onlyFollowFirstParent, msg.commitOrdering, msg.remotes, msg.hideRemotes, msg.stashes, msg.simplifyByDecoration, msg.pathFilter, msg.hideBranches, msg.headBranch, msg.branchRefs)
+					commits: result.commits,
+					head: result.head,
+					tags: result.tags,
+					moreCommitsAvailable: result.moreCommitsAvailable,
+					pathFilterActive: result.pathFilterActive,
+					error: result.error,
+					...(result.isDelta && msg.appendFrom !== undefined ? { appendFrom: msg.appendFrom } : {})
 				});
 				break;
+			}
 			case 'loadConfig':
 				this.sendMessage({
 					command: 'loadConfig',
@@ -418,8 +549,20 @@ export abstract class BaseGitGraphView extends Disposable {
 					...await this.dataSource.getConfig(msg.repo, msg.remotes)
 				});
 				break;
+			case 'loadPaths':
+				this.sendMessage({
+					command: 'loadPaths',
+					repo: msg.repo,
+					requestId: msg.requestId,
+					...await this.dataSource.getTrackedFilePaths(msg.repo)
+				});
+				break;
 			case 'loadRepoInfo':
 				this.loadRepoInfoRefreshId = msg.refreshId;
+				if (msg.repo !== this.currentRepo) {
+					// The Webview is switching repository, so cancel the queries of the repository that it is leaving.
+					this.cancelInFlightQueries();
+				}
 				let repoInfo = await this.dataSource.getRepoInfo(msg.repo, msg.showRemoteBranches, msg.showStashes, msg.hideRemotes), isRepo = true;
 				if (repoInfo.error) {
 					// If an error occurred, check to make sure the repo still exists
@@ -556,6 +699,35 @@ export abstract class BaseGitGraphView extends Disposable {
 					showErrorMessage('No Git repositories were found in the current workspace.');
 				}
 				break;
+			case 'searchHistory': {
+				const abortController = this.beginQuery('searchHistory');
+
+				let result: { entries: HistoryEntry[], more: boolean, error: ErrorInfo } | null;
+				try {
+					result = await this.dataSource.searchHistory(msg.repo, msg.query, msg.path, msg.offset, msg.followFrom, abortController.signal);
+				} catch (error) {
+					if (abortController.signal.aborted) {
+						// The request was superseded, so the Webview isn't waiting for a response.
+						result = null;
+					} else {
+						result = { entries: [], more: false, error: String(error) };
+					}
+				} finally {
+					this.finishQuery(abortController);
+				}
+
+				if (result === null || abortController.signal.aborted) break;
+
+				this.sendMessage({
+					command: 'searchHistory',
+					repo: msg.repo,
+					requestId: msg.requestId,
+					entries: result.entries,
+					more: result.more,
+					error: result.error
+				});
+				break;
+			}
 			case 'resetFileToRevision':
 				this.sendMessage({
 					command: 'resetFileToRevision',
@@ -762,7 +934,7 @@ export abstract class BaseGitGraphView extends Disposable {
 					<div id="filterControls" style="display: flex; flex-wrap: wrap; justify-content: center">
 						<span id="repoControl" style="flex: 1; "><span class="unselectable">Repo: </span><div id="repoDropdown" class="dropdown"></div></span>
 						<span id="branchControl" style="flex: 2; max-width: ${50 - 6 * optElements}vw;"><span class="unselectable">Branches: </span><div id="branchDropdown" class="dropdown"></div></span>
-						<span id="pathFilterControl" ${pathFilterStyle} title="Select path by context menu in file explorer"><span class="unselectable">Paths: </span><div id="pathFilterDropdown" class="dropdown"></div></span>
+						<span id="pathFilterControl" ${pathFilterStyle} title="Filter by files, folders or patterns"><span class="unselectable">Paths: </span><div id="pathFilterDropdown" class="dropdown"></div></span>
 						<span id="authorControl" style="flex: 1; max-width: ${30 - 3 * optElements}vw;"><span class="unselectable">Authors: </span><div id="authorDropdown" class="dropdown"></div></span>
 						<label id="showRemoteBranchesControl" ${hideRemotes} title="Show Remote Branches"><input type="checkbox" id="showRemoteBranchesCheckbox" tabindex="-1"><span class="customCheckbox"></span>Remotes</label>
 						<label id="simplifyByDecorationControl" ${hideSimplify} title="Simplify By Decoration"><input type="checkbox" id="simplifyByDecorationCheckbox" tabindex="-1"><span class="customCheckbox"></span>Simplify</label>

@@ -1,5 +1,8 @@
+const HISTORY_REVISION = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
+
 class GitGraphView {
 	private gitRepos: GG.GitRepoSet;
+	private workspaceFolderPaths = initialState.workspaceFolderPaths;
 	private gitBranches: ReadonlyArray<string> = [];
 	private gitBranchHead: string | null = null;
 	private gitConfig: GG.GitRepoConfig | null = null;
@@ -50,12 +53,20 @@ class GitGraphView {
 		signoff: boolean;
 	} | null = null;
 
-	private readonly findWidget: FindWidget;
+	public readonly findWidget: FindWidget;
+	private commitWindow: CommitWindow | null = null;
+	private windowFrame: number | null = null;
+	private displayedRefreshId: number | undefined;
 	private readonly settingsWidget: SettingsWidget;
 	private readonly repoDropdown: Dropdown;
 	private readonly branchDropdown: Dropdown;
 	private readonly pathFilterDropdown: Dropdown;
+	public readonly pathSuggestions = new PathSuggestions(() => this.currentRepo);
 	private readonly authorDropdown: Dropdown;
+	public readonly historyWidget: HistoryWidget;
+	private historyRoot: string | null = null;
+	private pendingSearchHash: string | null = null;
+	private pendingFindHash: string | null = null;
 
 	private readonly viewElem: HTMLElement;
 	private readonly controlsElem: HTMLElement;
@@ -64,7 +75,6 @@ class GitGraphView {
 	private readonly footerElem: HTMLElement;
 	private readonly showRemoteBranchesElem: HTMLInputElement;
 	private readonly simplifyByDecorationElem: HTMLInputElement;
-	private workspaceFolderPaths: { readonly [repo: string]: readonly string[] };
 	private readonly refreshBtnElem: HTMLElement;
 
 	constructor(viewElem: HTMLElement, prevState: WebViewState | null) {
@@ -98,18 +108,16 @@ class GitGraphView {
 
 		this.branchDropdown = new Dropdown('branchDropdown', false, true, 'Branches', (values) => {
 			this.currentBranches = values;
-			this.maxCommits = this.config.initialLoadCommits;
-			this.saveState();
-			this.clearCommits();
-			this.requestLoadRepoInfoAndCommits(true, true);
+			this.reloadFilteredCommits();
 		}, this.config.singleBranchSelect, null, (branch) => this.toggleBranchVisibility(branch));
 		this.authorDropdown = new Dropdown('authorDropdown', false, true, 'Authors', (values) => {
 			this.currentAuthors = values;
-			this.maxCommits = this.config.initialLoadCommits;
-			this.saveState();
-			this.clearCommits();
-			this.requestLoadRepoInfoAndCommits(true, true);
+			this.reloadFilteredCommits();
 		}, this.config.singleAuthorSelect);
+		this.historyWidget = new HistoryWidget({
+			repo: () => this.currentRepo,
+			jump: hash => this.jumpToHistory(hash)
+		});
 		this.showRemoteBranchesElem = <HTMLInputElement>document.getElementById('showRemoteBranchesCheckbox')!;
 		this.showRemoteBranchesElem.addEventListener('change', () => {
 			this.saveRepoStateValue(this.currentRepo, 'showRemoteBranchesV2', this.showRemoteBranchesElem.checked ? GG.BooleanOverride.Enabled : GG.BooleanOverride.Disabled);
@@ -121,14 +129,34 @@ class GitGraphView {
 			this.refresh(true);
 		});
 
-		this.workspaceFolderPaths = initialState.workspaceFolderPaths;
 		this.pathFilterDropdown = new Dropdown('pathFilterDropdown', false, false, 'Paths', (values) => {
 			this.handlePathFilterChange(values[0]);
-		}, false, (value) => {
-			this.saveRepoStateValue(this.currentRepo, 'pathFilter', value);
-			this.maxCommits = this.config.initialLoadCommits;
-			this.refresh(true);
-			this.restorePathFilterState(this.currentRepo);
+		}, false, {
+			placeholder: 'File, folder or pattern...',
+			suggestions: this.pathSuggestions,
+			value: () => this.resolvePathFilter() ?? '',
+			submit: input => {
+				const root = this.currentRepo.replace(/\\/g, '/').replace(/\/$/, '');
+				const windows = /^(?:[a-z]:|\/\/)/i.test(root);
+				let value = input.trim().replace(/^"(.*)"$/, '$1');
+				if (windows) value = value.replace(/\\/g, '/');
+				if (/^(?:[a-z]:)?\//i.test(value)) {
+					const prefix = root + '/';
+					if (!(windows ? value.toLowerCase().startsWith(prefix.toLowerCase()) : value.startsWith(prefix))) {
+						return 'Choose a path inside the current repository.';
+					}
+					value = value.slice(prefix.length);
+				}
+				value = value.replace(/^(?:\.\/)+/, '');
+				if (value && value === this.resolvePathFilter()) return null;
+				if (value.includes(',') || value === PATH_FILTER_WS_ALL) return 'Enter only one path or pattern.';
+				if (value.split('/').includes('..')) return 'Use a repository-relative path without parent directory segments.';
+				if ((value || null) !== this.gitRepos[this.currentRepo].pathFilter) {
+					this.handlePathFilterChange(value);
+					this.restorePathFilterState(this.currentRepo);
+				}
+				return null;
+			}
 		});
 
 		this.refreshBtnElem = document.getElementById('refreshBtn')!;
@@ -140,7 +168,8 @@ class GitGraphView {
 		this.renderRefreshButton();
 
 		this.findWidget = new FindWidget(this);
-		this.settingsWidget = new SettingsWidget(this);
+		const settingsBtn = document.getElementById('settingsBtn')!;
+		this.settingsWidget = new SettingsWidget(this, settingsBtn);
 
 		alterClass(document.body, CLASS_BRANCH_LABELS_ALIGNED_TO_GRAPH, this.config.referenceLabels.branchLabelsAlignedToGraph);
 		alterClass(document.body, CLASS_TAG_LABELS_RIGHT_ALIGNED, this.config.referenceLabels.tagLabelsOnRight);
@@ -151,14 +180,18 @@ class GitGraphView {
 		this.observeKeyboardEvents();
 		this.observeUrls();
 		this.observeTableEvents();
+		document.addEventListener('visibilitychange', () => {
+			if (document.hidden) this.flushState();
+		});
+		window.addEventListener('pagehide', () => this.flushState());
 
 		if (prevState && !prevState.currentRepoLoading && typeof this.gitRepos[prevState.currentRepo] !== 'undefined') {
 			this.currentRepo = prevState.currentRepo;
 			this.currentBranches = prevState.currentBranches;
 			this.currentAuthors = prevState.currentAuthors;
+			this.historyRoot = prevState.historyRoot ?? null;
 			this.maxCommits = prevState.maxCommits;
 			this.expandedCommit = prevState.expandedCommit;
-			this.avatars = prevState.avatars;
 			this.gitConfig = prevState.gitConfig;
 			this.selectedCommits = new Set(prevState.selectedCommits || []);
 			this.loadRepoInfo(prevState.gitBranches, prevState.gitBranchHead, prevState.gitRemotes, prevState.gitStashes, true);
@@ -183,7 +216,7 @@ class GitGraphView {
 			this.requestLoadRepoInfoAndCommits(false, false);
 		}
 
-		const currentBtn = document.getElementById('currentBtn')!, fetchBtn = document.getElementById('fetchBtn')!, findBtn = document.getElementById('findBtn')!, settingsBtn = document.getElementById('settingsBtn')!, terminalBtn = document.getElementById('terminalBtn')!;
+		const currentBtn = document.getElementById('currentBtn')!, fetchBtn = document.getElementById('fetchBtn')!, findBtn = document.getElementById('findBtn')!, terminalBtn = document.getElementById('terminalBtn')!;
 		currentBtn.innerHTML = SVG_ICONS.current;
 		currentBtn.addEventListener('click', () => {
 			if (this.commitHead) {
@@ -196,7 +229,7 @@ class GitGraphView {
 		findBtn.innerHTML = SVG_ICONS.search;
 		findBtn.addEventListener('click', () => this.findWidget.show(true));
 		settingsBtn.innerHTML = SVG_ICONS.gear;
-		settingsBtn.addEventListener('click', () => this.settingsWidget.show(this.currentRepo));
+		settingsBtn.addEventListener('click', () => this.settingsWidget.toggle(this.currentRepo));
 		terminalBtn.innerHTML = SVG_ICONS.terminal;
 		terminalBtn.addEventListener('click', () => {
 			runAction({
@@ -210,11 +243,10 @@ class GitGraphView {
 
 	/* Loading Data */
 
-	public loadRepos(repos: GG.GitRepoSet, lastActiveRepo: string | null, loadViewTo: GG.LoadGitGraphViewTo, workspaceFolderPaths?: { readonly [repo: string]: readonly string[] }) {
+	public loadRepos(repos: GG.GitRepoSet, lastActiveRepo: string | null, loadViewTo: GG.LoadGitGraphViewTo, workspaceFolderPaths = this.workspaceFolderPaths) {
+		const previousPath = this.currentRepo && this.resolvePathFilter();
+		this.workspaceFolderPaths = workspaceFolderPaths;
 		this.gitRepos = repos;
-		if (workspaceFolderPaths) {
-			this.workspaceFolderPaths = workspaceFolderPaths;
-		}
 		this.saveState();
 
 		let newRepo: string;
@@ -252,7 +284,7 @@ class GitGraphView {
 			return true;
 		} else {
 			this.restorePathFilterState(this.currentRepo);
-			if (this.loadViewTo !== null && this.loadViewTo.pathFilter !== undefined) {
+			if (this.loadViewTo?.pathFilter !== undefined || previousPath !== this.resolvePathFilter()) {
 				this.maxCommits = this.config.initialLoadCommits;
 				this.refresh(true);
 			} else {
@@ -263,6 +295,12 @@ class GitGraphView {
 	}
 
 	private loadRepo(repo: string) {
+		this.pathFilterDropdown.close();
+		this.pendingFindHash = null;
+		this.findWidget.close();
+		this.historyWidget.reset();
+		this.historyRoot = null;
+		this.pendingSearchHash = null;
 		this.currentRepo = repo;
 		this.currentRepoLoading = true;
 		this.showRemoteBranchesElem.checked = getShowRemoteBranches(this.gitRepos[this.currentRepo].showRemoteBranchesV2);
@@ -282,32 +320,81 @@ class GitGraphView {
 		this.refresh(true);
 	}
 
-	private restorePathFilterState(repo: string) {
-		const repoState = this.gitRepos[repo];
-		const options = this.getPathFilterOptions();
-		const wsPaths = this.workspaceFolderPaths[repo] || [];
-
-		let selectedValue: string;
-		if (repoState.pathFilter === PATH_FILTER_WS_ALL && wsPaths.length > 0) {
-			selectedValue = wsPaths.length === 1 ? wsPaths[0] : PATH_FILTER_WS_ALL;
-		} else if (repoState.pathFilter !== null && repoState.pathFilter !== PATH_FILTER_WS_ALL) {
-			const matchingOption = options.find((o) => o.value === repoState.pathFilter);
-			selectedValue = matchingOption ? repoState.pathFilter : SHOW_ALL_BRANCHES;
-		} else {
-			selectedValue = SHOW_ALL_BRANCHES;
+	public showFindMatch(match: GG.FindCommitMatch | null) {
+		this.pendingFindHash = null;
+		if (!match || !HISTORY_REVISION.test(match.hash)) return;
+		if (this.getCommitId(match.hash) !== null) {
+			this.revealFindMatch(match.hash);
+			return;
 		}
+		// The rank is in Git log records, not rendered rows (which may include stashes and HEAD).
+		// A changed repository can invalidate it. Never chase the result one page at a time.
+		this.pendingFindHash = match.hash;
+		if (this.currentRepoRefreshState.inProgress && match.count <= this.maxCommits) return;
+		this.maxCommits = Math.max(this.maxCommits, match.count);
+		this.requestLoadRepoInfoAndCommits(false, true);
+	}
 
-		this.pathFilterDropdown.setOptions(options, [selectedValue]);
+	private revealFindMatch(hash: string) {
+		if (this.getCommitId(hash) === null) {
+			this.findWidget.showStaleMatch();
+		} else if (workspaceState.findOpenCommitDetailsView && (this.expandedCommit?.commitHash !== hash || this.expandedCommit.compareWithHash !== null)) {
+			this.openSearchResult(hash);
+		} else {
+			this.scrollToCommit(hash, true);
+		}
+	}
+
+	private jumpToHistory(hash: string) {
+		if (!HISTORY_REVISION.test(hash)) return;
+		this.findWidget.close();
+		this.pendingSearchHash = null;
+		if (this.getCommitId(hash) !== null) {
+			this.openSearchResult(hash);
+			return;
+		}
+		// Keep the history root for subsequent pages; only the initial reveal is one-shot.
+		this.reloadFilteredCommits(hash);
+	}
+
+	private openSearchResult(hash: string) {
+		this.closeCommitDetails(true);
+		this.ensureRows(hash);
+		const row = findCommitElemWithId(getCommitElems(), this.getCommitId(hash));
+		if (!row) {
+			showErrorMessage('This commit is no longer in the current history.');
+			return;
+		}
+		this.loadCommitDetails(row);
+		this.scrollToCommit(hash, true, true);
+	}
+
+	private reloadFilteredCommits(searchHash: string | null = null) {
+		this.pendingFindHash = null;
+		this.historyRoot = searchHash;
+		this.pendingSearchHash = searchHash;
+		this.maxCommits = this.config.initialLoadCommits;
+		this.clearCommitSelection();
+		this.clearCommits();
+		this.requestLoadRepoInfoAndCommits(true, true);
+	}
+
+	private restorePathFilterState(repo: string) {
+		const path = this.gitRepos[repo].pathFilter;
+		const options: DropdownOption[] = [{ name: 'All', value: SHOW_ALL_BRANCHES }];
+		if (path) options.push({ name: path === PATH_FILTER_WS_ALL ? 'Workspace (all)' : path, value: path });
+		this.pathFilterDropdown.setOptions(options, [path || SHOW_ALL_BRANCHES]);
 		this.updateSimplifyState();
 	}
 
+	private resolvePathFilter(): string | null {
+		const path = this.gitRepos[this.currentRepo].pathFilter;
+		// Resolve legacy workspace selections dynamically without rewriting the saved setting.
+		return path === PATH_FILTER_WS_ALL ? this.workspaceFolderPaths[this.currentRepo]?.join(', ') || null : path;
+	}
+
 	private isPathFilterActive(): boolean {
-		const repoState = this.gitRepos[this.currentRepo];
-		if (repoState.pathFilter === PATH_FILTER_WS_ALL) {
-			const paths = this.workspaceFolderPaths[this.currentRepo] || [];
-			return paths.length > 0;
-		}
-		return repoState.pathFilter !== null;
+		return this.resolvePathFilter() !== null;
 	}
 
 	private updateSimplifyState() {
@@ -321,39 +408,13 @@ class GitGraphView {
 		}
 	}
 
-	private getPathFilterOptions(): DropdownOption[] {
-		const options: DropdownOption[] = [{ name: 'All', value: SHOW_ALL_BRANCHES }];
-		const wsPaths = this.workspaceFolderPaths[this.currentRepo] || [];
-		if (wsPaths.length > 1) {
-			options.push({ name: 'Workspace (all)', value: PATH_FILTER_WS_ALL });
-		}
-		for (const p of wsPaths) {
-			options.push({ name: p, value: p });
-		}
-		// Custom paths can be entered via the dropdown's filter input (Enter key)
-		const repoState = this.gitRepos[this.currentRepo];
-		if (repoState.pathFilter !== null && repoState.pathFilter !== PATH_FILTER_WS_ALL && !wsPaths.includes(repoState.pathFilter)) {
-			options.push({ name: repoState.pathFilter, value: repoState.pathFilter });
-		}
-		return options;
-	}
-
 	private handlePathFilterChange(selected: string) {
-		if (selected === SHOW_ALL_BRANCHES) {
-			this.saveRepoStateValue(this.currentRepo, 'pathFilter', null);
-		} else if (selected === PATH_FILTER_WS_ALL) {
-			this.saveRepoStateValue(this.currentRepo, 'pathFilter', PATH_FILTER_WS_ALL);
-		} else {
-			this.saveRepoStateValue(this.currentRepo, 'pathFilter', selected);
-		}
+		this.pendingFindHash = null;
+		this.pendingSearchHash = null;
+		this.saveRepoStateValue(this.currentRepo, 'pathFilter', selected === SHOW_ALL_BRANCHES ? null : selected);
 		this.maxCommits = this.config.initialLoadCommits;
 		this.updateSimplifyState();
 		this.refresh(true);
-	}
-
-	private getWorkspacePathsForCurrentRepo(): string | null {
-		const paths = this.workspaceFolderPaths[this.currentRepo] || [];
-		return paths.length > 0 ? paths.join(', ') : null;
 	}
 
 	private loadRepoInfo(branchOptions: ReadonlyArray<string>, branchHead: string | null, remotes: ReadonlyArray<string>, stashes: ReadonlyArray<GG.GitStash>, isRepo: boolean) {
@@ -434,6 +495,7 @@ class GitGraphView {
 			} else {
 				dialog.closeActionRunning();
 				refreshState.inProgress = false;
+				this.findWidget.graphFailed();
 				this.loadViewTo = null;
 				this.renderRefreshButton();
 				sendMessage({ command: 'loadRepos', check: true });
@@ -549,6 +611,16 @@ class GitGraphView {
 			this.renderRefreshButton();
 		}
 
+		if (this.pendingSearchHash !== null) {
+			const hash = this.pendingSearchHash;
+			this.pendingSearchHash = null;
+			this.openSearchResult(hash);
+		} else if (this.pendingFindHash !== null) {
+			const hash = this.pendingFindHash;
+			this.pendingFindHash = null;
+			if (this.findWidget.currentHash === hash) this.revealFindMatch(hash);
+		}
+		this.findWidget.graphReady();
 		this.finaliseRepoLoad(true);
 	}
 
@@ -557,6 +629,7 @@ class GitGraphView {
 			if (this.loadViewTo.commitDetails && (this.expandedCommit === null || this.expandedCommit.commitHash !== this.loadViewTo.commitDetails.commitHash || this.expandedCommit.compareWithHash !== this.loadViewTo.commitDetails.compareWithHash)) {
 				const commitIndex = this.getCommitId(this.loadViewTo.commitDetails.commitHash);
 				const compareWithIndex = this.loadViewTo.commitDetails.compareWithHash !== null ? this.getCommitId(this.loadViewTo.commitDetails.compareWithHash) : null;
+				this.ensureRows(this.loadViewTo.commitDetails.commitHash, this.loadViewTo.commitDetails.compareWithHash);
 				const commitElems = getCommitElems();
 				const commitElem = findCommitElemWithId(commitElems, commitIndex);
 				const compareWithElem = findCommitElemWithId(commitElems, compareWithIndex);
@@ -586,6 +659,8 @@ class GitGraphView {
 	}
 
 	private clearCommits() {
+		this.commitWindow = null;
+		this.displayedRefreshId = undefined;
 		closeDialogAndContextMenu();
 		this.moreCommitsAvailable = false;
 		this.commits = [];
@@ -595,29 +670,33 @@ class GitGraphView {
 		this.closeCommitDetails(false);
 		this.saveState();
 		this.graph.loadCommits(this.commits, this.commitHead, this.commitLookup, this.onlyFollowFirstParent, false, this.getEffectiveHiddenBranches());
+		this.avatarElements.clear();
 		this.tableElem.innerHTML = '';
 		this.footerElem.innerHTML = '';
 		this.renderGraph();
-		this.findWidget.refresh();
 	}
 
 	public processLoadRepoInfoResponse(msg: GG.ResponseLoadRepoInfo) {
+		const state = this.currentRepoRefreshState;
+		if (!state.inProgress || !state.requestingRepoInfo || state.loadRepoInfoRefreshId !== msg.refreshId) return;
 		if (msg.error === null) {
-			const refreshState = this.currentRepoRefreshState;
-			if (refreshState.inProgress && refreshState.loadRepoInfoRefreshId === msg.refreshId) {
-				this.loadRepoInfo(msg.branches, msg.head, msg.remotes, msg.stashes, msg.isRepo);
-			}
+			this.loadRepoInfo(msg.branches, msg.head, msg.remotes, msg.stashes, msg.isRepo);
 		} else {
 			this.displayLoadDataError('Unable to load Repository Info', msg.error);
 		}
 	}
 
 	public processLoadCommitsResponse(msg: GG.ResponseLoadCommits) {
+		const state = this.currentRepoRefreshState;
+		if (!state.inProgress || state.loadCommitsRefreshId !== msg.refreshId) return;
 		if (msg.error === null) {
-			const refreshState = this.currentRepoRefreshState;
-			if (refreshState.inProgress && refreshState.loadCommitsRefreshId === msg.refreshId) {
-				this.loadCommits(msg.commits, msg.head, msg.tags, msg.moreCommitsAvailable, msg.onlyFollowFirstParent, msg.pathFilterActive);
+			if (msg.appendFrom !== undefined && (msg.appendFrom !== this.displayedRefreshId || msg.commits.some(c => this.getCommitId(c.hash) !== null))) {
+				this.requestLoadCommits();
+				return;
 			}
+			const commits = msg.appendFrom === undefined ? msg.commits : this.commits.concat(msg.commits);
+			this.displayedRefreshId = msg.refreshId;
+			this.loadCommits(commits, msg.head, msg.tags, msg.moreCommitsAvailable, msg.onlyFollowFirstParent, msg.pathFilterActive);
 		} else {
 			const error = this.gitBranches.length === 0 && msg.error.indexOf('bad revision \'HEAD\'') > -1
 				? 'There are no commits in this repository.'
@@ -627,8 +706,9 @@ class GitGraphView {
 	}
 
 	public processLoadConfig(msg: GG.ResponseLoadConfig) {
+		if (msg.repo !== this.currentRepo) return;
 		this.currentRepoRefreshState.requestingConfig = false;
-		if (msg.config !== null && this.currentRepo === msg.repo) {
+		if (msg.config !== null) {
 			this.gitConfig = msg.config;
 			this.saveState();
 
@@ -639,8 +719,11 @@ class GitGraphView {
 	}
 
 	private displayLoadDataError(message: string, reason: string) {
+		this.pendingFindHash = null;
+		this.pendingSearchHash = null;
 		this.clearCommits();
 		this.currentRepoRefreshState.inProgress = false;
+		this.findWidget.graphFailed();
 		this.loadViewTo = null;
 		this.renderRefreshButton();
 		dialog.showError(message, reason, 'Retry', () => {
@@ -648,15 +731,38 @@ class GitGraphView {
 		});
 	}
 
+	private readonly avatarElements = new Map<string, HTMLElement[]>();
+	private readonly pendingAvatars = new Set<string>();
+
+	private indexAvatars() {
+		this.avatarElements.clear();
+		if (!this.config.fetchAvatars) return;
+		this.tableElem.querySelectorAll<HTMLElement>('.avatar[data-email]').forEach(elem => {
+			const email = elem.dataset.email!;
+			const elements = this.avatarElements.get(email);
+			if (elements) elements.push(elem);
+			else this.avatarElements.set(email, [elem]);
+		});
+	}
+
 	public loadAvatar(email: string, image: string) {
+		if (this.avatars[email] === image) return;
 		this.avatars[email] = image;
-		this.saveState();
-		let avatarsElems = <HTMLCollectionOf<HTMLElement>>document.getElementsByClassName('avatar'), escapedEmail = escapeHtml(email);
-		for (let i = 0; i < avatarsElems.length; i++) {
-			if (avatarsElems[i].dataset.email === escapedEmail) {
-				avatarsElems[i].innerHTML = '<img class="avatarImg" src="' + image + '">';
-			}
+		if (!this.avatarElements.has(email)) return;
+		if (this.pendingAvatars.size === 0) {
+			requestAnimationFrame(() => {
+				for (const key of this.pendingAvatars) {
+					for (const elem of this.avatarElements.get(key) || []) {
+						const img = document.createElement('img');
+						img.className = 'avatarImg';
+						img.src = this.avatars[key];
+						elem.replaceChildren(img);
+					}
+				}
+				this.pendingAvatars.clear();
+			});
 		}
+		this.pendingAvatars.add(email);
 	}
 
 
@@ -713,9 +819,7 @@ class GitGraphView {
 			: hiddenBranches.concat(branch);
 		this.saveRepoStateValue(this.currentRepo, 'hideBranches', nextHiddenBranches);
 		this.branchDropdown.setOptions(this.getBranchOptions(true), this.currentBranches);
-		this.maxCommits = this.config.initialLoadCommits;
-		this.clearCommits();
-		this.requestLoadRepoInfoAndCommits(true, true);
+		this.reloadFilteredCommits();
 	}
 	public getAuthorOptions(): ReadonlyArray<DialogSelectInputOption> {
 		const options: DialogSelectInputOption[] = [];
@@ -786,6 +890,7 @@ class GitGraphView {
 
 	public refresh(hard: boolean, configChanges: boolean = false) {
 		if (hard) {
+			this.historyRoot = this.pendingSearchHash = null;
 			this.clearCommits();
 		}
 		this.requestLoadRepoInfoAndCommits(hard, false, configChanges);
@@ -807,19 +912,33 @@ class GitGraphView {
 		});
 	}
 
-	private requestLoadCommits() {
+	private requestLoadCommits(append = false) {
+		this.currentRepoRefreshState.loadCommitsRefreshId++;
+		sendMessage(this.getCommitRequest(append));
+	}
+
+	/** A file-history jump is temporary. Find and its subsequent page loads use the toolbar filters. */
+	public prepareFind(): boolean {
+		if (this.historyRoot === null) return true;
+		this.reloadFilteredCommits();
+		return false;
+	}
+
+	public getCommitRequest(append = false): GG.RequestLoadCommits {
 		const repoState = this.gitRepos[this.currentRepo];
-		sendMessage({
+		const root = this.historyRoot;
+		return {
 			command: 'loadCommits',
 			repo: this.currentRepo,
-			refreshId: ++this.currentRepoRefreshState.loadCommitsRefreshId,
-			branches: this.currentBranches === null || (this.currentBranches.length === 1 && this.currentBranches[0] === SHOW_ALL_BRANCHES) ? null : this.currentBranches,
-			authors: this.currentAuthors === null || (this.currentAuthors.length === 1 && this.currentAuthors[0] === SHOW_ALL_BRANCHES) ? null : this.currentAuthors,
+			appendFrom: append ? this.displayedRefreshId : undefined,
+			refreshId: this.currentRepoRefreshState.loadCommitsRefreshId,
+			branches: root ? [root] : this.currentBranches === null || (this.currentBranches.length === 1 && this.currentBranches[0] === SHOW_ALL_BRANCHES) ? null : this.currentBranches,
+			authors: root || this.currentAuthors === null || (this.currentAuthors.length === 1 && this.currentAuthors[0] === SHOW_ALL_BRANCHES) ? null : this.currentAuthors,
 			maxCommits: this.maxCommits,
 			showTags: getShowTags(repoState.showTags),
 			showRemoteBranches: getShowRemoteBranches(repoState.showRemoteBranchesV2),
 			headBranch: this.gitBranchHead !== null ? this.getBranchRef(this.gitBranchHead) : null,
-			simplifyByDecoration: this.isPathFilterActive() ? false : getSimplifyByDecoration(repoState.simplifyByDecoration),
+			simplifyByDecoration: root || this.isPathFilterActive() ? false : getSimplifyByDecoration(repoState.simplifyByDecoration),
 			includeCommitsMentionedByReflogs: getIncludeCommitsMentionedByReflogs(repoState.includeCommitsMentionedByReflogs),
 			onlyFollowFirstParent: getOnlyFollowFirstParent(repoState.onlyFollowFirstParent),
 			commitOrdering: getCommitOrdering(repoState.commitOrdering),
@@ -828,13 +947,12 @@ class GitGraphView {
 			hideBranches: this.getEffectiveHiddenBranches(),
 			branchRefs: this.gitBranches.map((branch) => this.getBranchRef(branch)),
 			stashes: this.gitStashes,
-			pathFilter: repoState.pathFilter === PATH_FILTER_WS_ALL
-				? this.getWorkspacePathsForCurrentRepo()
-				: repoState.pathFilter
-		});
+			pathFilter: root ? null : this.resolvePathFilter()
+		};
 	}
 
 	private requestLoadRepoInfoAndCommits(hard: boolean, skipRepoInfo: boolean, configChanges: boolean = false) {
+		if (hard || !skipRepoInfo) this.findWidget.graphChanging();
 		const refreshState = this.currentRepoRefreshState;
 		if (refreshState.inProgress) {
 			refreshState.hard = refreshState.hard || hard;
@@ -859,7 +977,7 @@ class GitGraphView {
 
 		if (skipRepoInfo) {
 			if (!refreshState.requestingRepoInfo) {
-				this.requestLoadCommits();
+				this.requestLoadCommits(!hard);
 			}
 		} else {
 			refreshState.requestingRepoInfo = true;
@@ -907,7 +1025,18 @@ class GitGraphView {
 
 	/* State */
 
+	private saveTimer: number | null = null;
+
 	public saveState() {
+		if (this.saveTimer === null) {
+			this.saveTimer = window.setTimeout(() => this.flushState(), 50);
+		}
+	}
+
+	private flushState() {
+		if (this.saveTimer === null) return;
+		window.clearTimeout(this.saveTimer);
+		this.saveTimer = null;
 		let expandedCommit;
 		if (this.expandedCommit !== null) {
 			expandedCommit = Object.assign({}, this.expandedCommit);
@@ -933,9 +1062,9 @@ class GitGraphView {
 			gitTags: this.gitTags,
 			commits: this.commits,
 			commitHead: this.commitHead,
-			avatars: this.avatars,
 			currentBranches: this.currentBranches,
 			currentAuthors: this.currentAuthors,
+			historyRoot: this.historyRoot,
 			moreCommitsAvailable: this.moreCommitsAvailable,
 			maxCommits: this.maxCommits,
 			onlyFollowFirstParent: this.onlyFollowFirstParent,
@@ -948,6 +1077,7 @@ class GitGraphView {
 	}
 
 	public saveRepoState() {
+		this.saveState();
 		sendMessage({ command: 'setRepoState', repo: this.currentRepo, state: this.gitRepos[this.currentRepo] });
 	}
 
@@ -1025,12 +1155,9 @@ class GitGraphView {
 			const commit = this.commits[i];
 			if (commit) {
 				this.selectedCommits.add(commit.hash);
-				const commitElem = document.querySelector(`tr.commit[data-id="${i}"]`);
-				if (commitElem) {
-					commitElem.classList.add('commitSelected');
-				}
 			}
 		}
+		this.restoreVisibleSelection();
 	}
 
 	private getSelectedCommitsArray(): string[] {
@@ -1218,6 +1345,46 @@ class GitGraphView {
 
 	/* Renderers */
 
+	private restoreVisibleSelection() {
+		for (const row of Array.from(getCommitElems())) {
+			const commit = this.getCommitOfElem(row);
+			alterClass(row, 'commitSelected', commit !== null && this.selectedCommits.has(commit.hash));
+		}
+	}
+
+	private ensureRows(...hashes: (string | null)[]) {
+		const indices = hashes.map(hash => hash === null ? null : this.getCommitId(hash)).filter((i): i is number => i !== null);
+		if (indices.some(i => !findCommitElemWithId(getCommitElems(), i))) this.updateWindow(indices);
+	}
+
+	private scheduleWindow() {
+		if (!this.commitWindow || this.windowFrame !== null) return;
+		this.windowFrame = requestAnimationFrame(() => {
+			this.windowFrame = null;
+			this.updateWindow();
+		});
+	}
+
+	private updateWindow(pins: number[] = [], initial = false) {
+		const rows = this.commitWindow;
+		if (!rows) return;
+		const details = this.expandedCommit;
+		const expanded = details && this.getCommitId(details.commitHash);
+		const compared = details?.compareWithHash ? this.getCommitId(details.compareWithHash) : null;
+		if (expanded !== null) pins.push(expanded);
+		if (compared !== null) pins.push(compared);
+		const inline = expanded !== null && !this.isCdvDocked();
+		const extra = inline ? document.getElementById('cdv')?.offsetHeight ?? 0 : 0;
+		const top = this.viewElem.scrollTop - this.controlsElem.offsetHeight - (document.getElementById('tableColHeaders')?.offsetHeight ?? 0);
+		if (!rows.update(top, this.viewElem.clientHeight, expanded, extra, pins)) return;
+		this.indexAvatars();
+		if (this.findWidget.currentHash !== null) this.findWidget.refresh();
+		if (this.selectedCommits.size) this.restoreVisibleSelection();
+		if (!initial) {
+			this.renderGraph();
+		}
+	}
+
 	private render() {
 		this.renderTable();
 		this.renderGraph();
@@ -1231,7 +1398,7 @@ class GitGraphView {
 
 		const colHeadersElem = document.getElementById('tableColHeaders');
 		const cdvHeight = this.gitRepos[this.currentRepo].isCdvSummaryHidden ? 0 : this.gitRepos[this.currentRepo].cdvHeight;
-		const headerHeight = colHeadersElem !== null ? colHeadersElem.clientHeight + 1 : 0;
+		const headerHeight = colHeadersElem?.getBoundingClientRect().height ?? 0;
 		const expandedCommit = this.isCdvDocked() ? null : this.expandedCommit;
 		const expandedCommitElem = expandedCommit !== null ? document.getElementById('cdv') : null;
 
@@ -1239,11 +1406,9 @@ class GitGraphView {
 		this.config.graph.grid.expandY = expandedCommitElem !== null
 			? expandedCommitElem.getBoundingClientRect().height
 			: cdvHeight;
-		this.config.graph.grid.y = this.commits.length > 0 && this.tableElem.children.length > 0
-			? (this.tableElem.children[0].clientHeight - headerHeight - (expandedCommit !== null ? cdvHeight : 0)) / this.commits.length
-			: this.config.graph.grid.y;
+		this.config.graph.grid.y = this.commitWindow?.height ?? this.config.graph.grid.y;
 		this.config.graph.grid.offsetY = headerHeight + this.config.graph.grid.y / 2;
-		this.graph.render(expandedCommit);
+		this.graph.render(expandedCommit, this.commitWindow?.visible);
 	}
 
 	private renderTable() {
@@ -1265,7 +1430,9 @@ class GitGraphView {
 			(colVisibility.commit ? '<th class="tableColHeader" data-col="4">Commit</th>' : '') +
 			'</tr>';
 
-		for (let i = 0; i < this.commits.length; i++) {
+		const top = this.viewElem.scrollTop;
+		this.tableElem.innerHTML = '<table><tbody>' + html + '</tbody></table>';
+		this.commitWindow = new CommitWindow(this.tableElem.querySelector('tbody')!, this.commits.length, i => {
 			let commit = this.commits[i];
 
 			let message = '<span class="text">' + textFormatter.format(commit.message) + '</span>';
@@ -1307,22 +1474,21 @@ class GitGraphView {
 				) + '."></span>'
 				: '';
 
-			html += '<tr class="commit' + (commit.hash === currentHash ? ' current' : '') + (mutedCommits[i] ? ' mute' : '') + (dimmedCommits[i] ? ' pathDimmed' : '') + '"' + (commit.hash !== UNCOMMITTED ? '' : ' id="uncommittedChanges"') + ' data-id="' + i + '" data-color="' + vertexColours[i] + '">' +
+			return '<tr class="commit' + (commit.hash === currentHash ? ' current' : '') + (mutedCommits[i] ? ' mute' : '') + (dimmedCommits[i] ? ' pathDimmed' : '') + '"' + (commit.hash !== UNCOMMITTED ? '' : ' id="uncommittedChanges"') + ' data-id="' + i + '" data-color="' + vertexColours[i] + '">' +
 				(this.config.referenceLabels.branchLabelsAlignedToGraph ? '<td>' + getResizeColHtml(0) + (refBranches !== '' ? '<span style="margin-left:' + (widthsAtVertices[i] - 4) + 'px"' + refBranches.substring(5) : '') + '</td><td>' + getResizeColHtml(1) + '<span class="description">' + commitDot : '<td>' + getResizeColHtml(0) + '</td><td>' + getResizeColHtml(1) + '<span class="description">' + commitDot + refBranches) + (this.config.referenceLabels.tagLabelsOnRight ? message + refTags : refTags + message) + '</span></td>' +
 				(colVisibility.date ? '<td class="dateCol text" title="' + date.title + '">' + getResizeColHtml(2) + date.formatted + '</td>' : '') +
 				(colVisibility.author ? '<td class="authorCol text" title="' + escapeHtml(commit.author + ' <' + commit.email + '>') + '">' + getResizeColHtml(3) + (this.config.fetchAvatars ? '<span class="avatar" data-email="' + escapeHtml(commit.email) + '">' + (typeof this.avatars[commit.email] === 'string' ? '<img class="avatarImg" src="' + this.avatars[commit.email] + '">' : '') + '</span>' : '') + escapeHtml(commit.author) + '</td>' : '') +
-				(colVisibility.commit ? '<td class="text" title="' + escapeHtml(commit.hash) + '">' + getResizeColHtml(4) + abbrevCommit(commit.hash) + '</td>' : '') +
+				(colVisibility.commit ? '<td class="text hashCol" title="' + escapeHtml(commit.hash) + '">' + getResizeColHtml(4) + abbrevCommit(commit.hash) + '</td>' : '') +
 				'</tr>';
-
-
-		}
+		});
 		function getResizeColHtml(col: number) {
 			return (col > 0 ? '<span class="resizeCol left" data-col="' + (col - 1) + '"></span>' : '') + (col < 4 ? '<span class="resizeCol right" data-col="' + col + '"></span>' : '');
 		}
-		this.tableElem.innerHTML = '<table>' + html + '</table>';
+		this.updateWindow([], true);
+		this.viewElem.scrollTop = top;
+		this.scheduleWindow();
 		this.footerElem.innerHTML = this.moreCommitsAvailable ? '<div id="loadMoreCommitsBtn" class="roundedBtn">Load More Commits</div>' : '';
 		this.makeTableResizable();
-		this.findWidget.refresh();
 		this.renderedGitBranchHead = this.gitBranchHead;
 
 		if (this.moreCommitsAvailable) {
@@ -1368,19 +1534,6 @@ class GitGraphView {
 			}
 		}
 
-		// Restore visual selection state
-		if (this.selectedCommits.size > 0) {
-			this.selectedCommits.forEach(commitHash => {
-				const commitIndex = this.commitLookup[commitHash];
-				if (commitIndex !== undefined) {
-					const commitElem = document.querySelector(`tr.commit[data-id="${commitIndex}"]`);
-					if (commitElem) {
-						commitElem.classList.add('commitSelected');
-					}
-				}
-			});
-		}
-
 		if (this.config.stickyHeader) {
 			this.tableColHeadersElem = document.getElementById('tableColHeaders');
 			this.alignTableHeaderToControls();
@@ -1389,6 +1542,7 @@ class GitGraphView {
 
 	private renderUncommittedChanges() {
 		const colVisibility = this.getColumnVisibility(), date = formatShortDate(this.commits[0].date);
+		if (!document.getElementById('uncommittedChanges')) return;
 		document.getElementById('uncommittedChanges')!.innerHTML = '<td></td><td><b>' + escapeHtml(this.commits[0].message) + '</b></td>' +
 			(colVisibility.date ? '<td class="dateCol text" title="' + date.title + '">' + date.formatted + '</td>' : '') +
 			(colVisibility.author ? '<td class="authorCol text" title="* <>">*</td>' : '') +
@@ -2545,8 +2699,8 @@ class GitGraphView {
 			}
 		};
 
-		addListenerToClass('resizeCol', 'mousedown', (e) => {
-			if (e.target === null) return;
+		colHeadersElem.closest('table')!.addEventListener('mousedown', e => {
+			if (!(e.target instanceof HTMLElement) || !e.target.classList.contains('resizeCol')) return;
 			col = parseInt((<HTMLElement>e.target).dataset.col!);
 			while (columnWidths[col] === COLUMN_HIDDEN) col--;
 			mouseX = (<MouseEvent>e).clientX;
@@ -2671,6 +2825,7 @@ class GitGraphView {
 	 * @param flash Should the commit flash after it has been scrolled to.
 	 */
 	public scrollToCommit(hash: string, alwaysCenterCommit: boolean, flash: boolean = false) {
+		this.ensureRows(hash);
 		const elem = findCommitElemWithId(getCommitElems(), this.getCommitId(hash));
 		if (elem === null) return;
 
@@ -2706,6 +2861,7 @@ class GitGraphView {
 	private observeWindowSizeChanges() {
 		let windowWidth = window.outerWidth, windowHeight = window.outerHeight;
 		window.addEventListener('resize', () => {
+			this.scheduleWindow();
 			if (windowWidth === window.outerWidth && windowHeight === window.outerHeight) {
 				this.renderGraph();
 			} else {
@@ -2733,7 +2889,6 @@ class GitGraphView {
 			alterClass(document.body, 'selection-background-color-exists', selectionBackgroundColor);
 		};
 
-		this.findWidget.setColour(findMatchColour);
 		setFlashColour(findMatchColour);
 		setSelectionBackgroundColorExists();
 
@@ -2752,7 +2907,6 @@ class GitGraphView {
 			}
 			if (fmc !== findMatchColour) {
 				findMatchColour = fmc;
-				this.findWidget.setColour(findMatchColour);
 				setFlashColour(findMatchColour);
 			}
 			if (selectionBackgroundColor !== sbc) {
@@ -2765,6 +2919,7 @@ class GitGraphView {
 	private observeViewScroll() {
 		let active = this.viewElem.scrollTop > 0, timeout: NodeJS.Timeout | null = null;
 		this.viewElem.addEventListener('scroll', () => {
+			this.scheduleWindow();
 			const scrollTop = this.viewElem.scrollTop;
 			if (active !== scrollTop > 0) {
 				active = scrollTop > 0;
@@ -2835,6 +2990,7 @@ class GitGraphView {
 
 				if (newHashIndex > -1) {
 					handledEvent(e);
+					this.ensureRows(this.commits[newHashIndex].hash);
 					const elem = findCommitElemWithId(getCommitElems(), newHashIndex);
 					if (elem !== null) {
 						this.clearCommitSelection();
@@ -2890,6 +3046,7 @@ class GitGraphView {
 				switch ((<HTMLElement>e.target).dataset.type!) {
 					case 'commit':
 						if (typeof this.commitLookup[value] === 'number' && (this.expandedCommit === null || this.expandedCommit.commitHash !== value || this.expandedCommit.compareWithHash !== null)) {
+							this.ensureRows(value);
 							const elem = findCommitElemWithId(getCommitElems(), this.commitLookup[value]);
 							if (elem !== null) this.loadCommitDetails(elem);
 						}
@@ -3003,6 +3160,7 @@ class GitGraphView {
 						if (this.selectedCommits.size === 2) {
 							// Get the two selected commits
 							const selectedHashes = Array.from(this.selectedCommits);
+							this.ensureRows(...selectedHashes);
 							const commitElems = selectedHashes.map(hash => {
 								const index = this.commitLookup[hash];
 								return document.querySelector(`tr.commit[data-id="${index}"]`) as HTMLElement;
@@ -3033,6 +3191,7 @@ class GitGraphView {
 					if (this.selectedCommits.size === 2) {
 						// Get the two selected commits
 						const selectedHashes = Array.from(this.selectedCommits);
+						this.ensureRows(...selectedHashes);
 						const commitElems = selectedHashes.map(hash => {
 							const index = this.commitLookup[hash];
 							return document.querySelector(`tr.commit[data-id="${index}"]`) as HTMLElement;
@@ -3231,6 +3390,7 @@ class GitGraphView {
 		if (saveAndRender) {
 			this.saveState();
 			if (!isDocked) {
+				this.scheduleWindow();
 				this.renderGraph();
 			}
 		}
@@ -3434,6 +3594,7 @@ class GitGraphView {
 		this.setCdvDivider();
 		this.setCdvHeight(elem, isDocked);
 		if (!isDocked) this.renderGraph();
+		this.scheduleWindow();
 
 		if (!refresh) {
 			if (isDocked) {
@@ -3971,6 +4132,13 @@ class GitGraphView {
 			contextMenu.show([
 				[
 					{
+						title: 'View File History',
+						visible: file.type !== GG.GitFileStatus.Untracked,
+						onClick: () => {
+							this.findWidget.close();
+							this.historyWidget.fileHistory(file.newFilePath, isUncommitted ? 'HEAD' : getCommitHashForFile(file, expandedCommit));
+						}
+					}, {
 						title: 'View Diff',
 						visible: visibility.viewDiff && diffPossible,
 						onClick: () => triggerViewFileDiff(file, fileElem)
@@ -4237,6 +4405,15 @@ window.addEventListener('load', () => {
 				break;
 			case 'fetchIntoLocalBranch':
 				refreshOrDisplayError(msg.error, 'Unable to Fetch into Local Branch');
+				break;
+			case 'loadPaths':
+				gitGraph.pathSuggestions.receive(msg);
+				break;
+			case 'findCommits':
+				gitGraph.findWidget.receive(msg);
+				break;
+			case 'searchHistory':
+				gitGraph.historyWidget.receive(msg);
 				break;
 			case 'loadCommits':
 				gitGraph.processLoadCommitsResponse(msg);

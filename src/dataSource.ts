@@ -5,8 +5,9 @@ import * as path from 'path';
 import * as vscode from 'vscode';
 import { AskpassEnvironment, AskpassManager } from './askpass/askpassManager';
 import { getConfig } from './config';
+import { findInLog, readFields } from './findStream';
 import { Logger } from './logger';
-import { ActionedUser, CommitOrdering, DateType, DeepWriteable, ErrorInfo, ErrorInfoExtensionPrefix, GitCommit, GitCommitDetails, GitCommitStash, GitConfigLocation, GitFileChange, GitFileStatus, GitPushBranchMode, GitRepoConfig, GitRepoConfigBranches, GitResetMode, GitSignature, GitSignatureStatus, GitStash, GitTagDetails, MergeActionOn, RebaseActionOn, RebaseTodoEntry, RebaseTodoItem, SquashMessageFormat, TagType, Writeable } from './types';
+import { ActionedUser, CommitOrdering, DateType, DeepWriteable, ErrorInfo, ErrorInfoExtensionPrefix, FindCommitMatch, GitCommit, GitCommitDetails, GitCommitStash, GitConfigLocation, GitFileChange, GitFileStatus, GitPushBranchMode, GitRepoConfig, GitRepoConfigBranches, GitResetMode, GitSignature, GitSignatureStatus, GitStash, GitTagDetails, HistoryEntry, MergeActionOn, RebaseActionOn, RebaseTodoEntry, RebaseTodoItem, RequestLoadCommits, SquashMessageFormat, TagType, Writeable } from './types';
 import { GitExecutable, GitVersionRequirement, UNABLE_TO_FIND_GIT_MSG, UNCOMMITTED, abbrevCommit, constructIncompatibleGitVersionMessage, doesVersionMeetRequirement, getPathFromStr, getPathFromUri, openGitTerminal, pathWithTrailingSlash, realpath, resolveSpawnOutput, showErrorMessage } from './utils';
 import { Disposable } from './utils/disposable';
 import { Event } from './utils/event';
@@ -16,6 +17,22 @@ const EOL_REGEX = /\r\n|\r|\n/g;
 const INVALID_BRANCH_REGEXP = /^\(.* .*\)$/;
 const REMOTE_HEAD_BRANCH_REGEXP = /^remotes\/.*\/HEAD$/;
 const GIT_LOG_SEPARATOR = 'XX7Nal-YARtTpjCikii9nJxER19D6diSyk-AWkPb';
+const SEARCH_HISTORY_PAGE_SIZE = 50;
+const SEARCH_HISTORY_FOLLOW_REVISION_REGEXP = /^(?:[0-9a-f]{4,64}|HEAD)$/i;
+// A hexadecimal keyword of at least 4 characters can also be the (possibly abbreviated) hash of a commit.
+const SEARCH_HISTORY_HASH_REGEXP = /^[0-9a-f]{4,64}$/i;
+// Separated by the ASCII unit separator (`%x1f`), as a NUL byte can't be passed as a process argument.
+const SEARCH_HISTORY_FORMAT_FIELDS: ReadonlyArray<string> = ['%H', '%an', '%ct', '%s'];
+const SEARCH_HISTORY_FORMAT_SEPARATOR = '%x1f';
+const SEARCH_HISTORY_FIELD_SEPARATOR = '\x1f';
+const SEARCH_HISTORY_FOLLOW_MARKER = '@@@';
+// The hash, the subject and the body of every commit are transferred (separated by a NUL, as the body of a commit
+// can contain any other character). Only these fields are required to search the history of the graph.
+const FIND_COMMITS_FORMAT = '%H%x00%s%x00%b%x00';
+
+// Rejection message of a Git query whose subprocess was terminated, because the request that it was running for was
+// superseded (for example, by a newer request or by the Webview switching repository).
+export const GIT_QUERY_CANCELLED_MSG = 'The Git query was cancelled.';
 
 export const enum GitConfigKey {
 	DiffGuiTool = 'diff.guitool',
@@ -150,6 +167,7 @@ export class DataSource extends Disposable {
 	 * Get the commits in a repository.
 	 * @param repo The path of the repository.
 	 * @param branches The list of branch heads to display, or NULL (show all).
+	 * @param authors The list of authors to display, or NULL (show all).
 	 * @param maxCommits The maximum number of commits to return.
 	 * @param showTags Are tags are shown.
 	 * @param showRemoteBranches Are remote branches shown.
@@ -159,13 +177,66 @@ export class DataSource extends Disposable {
 	 * @param remotes An array of known remotes.
 	 * @param hideRemotes An array of hidden remotes.
 	 * @param stashes An array of all stashes in the repository.
+	 * @param simplifyByDecoration Should the graph be simplified by decoration.
+	 * @param pathFilter The path filter to apply, or NULL (no path filter).
+	 * @param hideBranches An array of hidden branches.
+	 * @param headBranch The branch that is checked out, or NULL.
+	 * @param branchRefs The references of all of the branches, or NULL.
 	 * @returns The commits in the repository.
 	 */
 	public getCommits(repo: string, branches: ReadonlyArray<string> | null, authors: ReadonlyArray<string> | null, maxCommits: number, showTags: boolean, showRemoteBranches: boolean, includeCommitsMentionedByReflogs: boolean, onlyFollowFirstParent: boolean, commitOrdering: CommitOrdering, remotes: ReadonlyArray<string>, hideRemotes: ReadonlyArray<string>, stashes: ReadonlyArray<GitStash>, simplifyByDecoration: boolean, pathFilter: string | null, hideBranches: ReadonlyArray<string> = [], headBranch: string | null = null, branchRefs: ReadonlyArray<string> | null = null): Promise<GitCommitData> {
-		const config = getConfig();
-		const pathFilterActive = pathFilter !== null && pathFilter !== '';
-		const showTagsConfig = showTags && config.showCommitsOnlyReferencedByTags;
+		return this.getCommitsPage({
+			repo: repo, branches: branches, authors: authors, maxCommits: maxCommits, showTags: showTags,
+			showRemoteBranches: showRemoteBranches, includeCommitsMentionedByReflogs: includeCommitsMentionedByReflogs,
+			onlyFollowFirstParent: onlyFollowFirstParent, commitOrdering: commitOrdering, remotes: remotes,
+			hideRemotes: hideRemotes, stashes: stashes, simplifyByDecoration: simplifyByDecoration,
+			pathFilter: pathFilter, hideBranches: hideBranches, headBranch: headBranch, branchRefs: branchRefs
+		}).then((result) => ({
+			commits: result.commits,
+			head: result.head,
+			tags: result.tags,
+			moreCommitsAvailable: result.moreCommitsAvailable,
+			error: result.error,
+			pathFilterActive: result.pathFilterActive
+		}));
+	}
 
+	/**
+	 * Get a page of the commits in a repository, appending it to a previously loaded page when that can be proven safe.
+	 *
+	 * When `appendTo` is supplied, Git is queried with `--skip` for the commits that follow the previously loaded
+	 * page (including the last commit of that page as an overlap check). If the append can't be proven safe (the
+	 * query or the references changed, the repository has uncommitted changes, a path filter, stashes, reflogs, or
+	 * the overlap doesn't match), the entire window is loaded instead and `staleReason` explains why.
+	 * @param query The query describing the commits to load.
+	 * @param appendTo The metadata of the page that is being extended, or NULL to load the entire window.
+	 * @returns The page of commits, along with the metadata required to append the next page.
+	 */
+	public async getCommitsPage(query: CommitsQuery, appendTo: CommitPageCache | null = null): Promise<CommitsPage> {
+		let staleReason: string | null = null;
+		if (appendTo !== null) {
+			const appended = await this.getCommitsPageAppended(query, appendTo);
+			if (appended.page !== null) return appended.page;
+			staleReason = appended.staleReason;
+			this.logger.log('Unable to append the next page of commits (' + staleReason + '), loading the entire window instead.');
+		}
+		return { ...await this.getEntireCommitsPage(query), staleReason: staleReason };
+	}
+
+	/**
+	 * Get the entire window of commits for a query.
+	 * @param query The query describing the commits to load.
+	 * @returns The window of commits, along with the metadata required to append the next page (when possible).
+	 */
+	private async getEntireCommitsPage(query: CommitsQuery): Promise<CommitsPage> {
+		const config = getConfig();
+		const { repo, maxCommits, showTags, showRemoteBranches, includeCommitsMentionedByReflogs, commitOrdering, remotes, hideRemotes, stashes, pathFilter, signal } = query;
+		const hideBranches = query.hideBranches ?? [];
+		const headBranch = query.headBranch ?? null;
+		const signature = this.getCommitQuerySignature(query);
+		const pathFilterActive = pathFilter !== null && pathFilter !== '';
+		const logRoots = this.buildLogBranchArgs(query);
+		let uncommittedChangesShown = false;
 		// Build commits query first (spawn #1) to maintain mock-compatible spawn order
 		let commitsPromise: Promise<{ commits: (GitCommitRecord & { isPathFilterMatch?: boolean; isSyntheticParent?: boolean })[], moreCommitsAvailable: boolean }>;
 
@@ -173,8 +244,8 @@ export class DataSource extends Disposable {
 			// Spawn matching hashes (classification) and simplified topology in parallel.
 			// getLog uses --full-history --simplify-merges when pathFilter is set,
 			// so git handles topology filtering and parent rewriting natively.
-			const matchHashesPromise = this.getMatchingHashes(repo, branches, authors, maxCommits + 1, showTagsConfig, showRemoteBranches, includeCommitsMentionedByReflogs, onlyFollowFirstParent, commitOrdering, remotes, hideRemotes, stashes, simplifyByDecoration, pathFilter!, hideBranches, headBranch, branchRefs);
-			const logPromise = this.getLog(repo, branches, authors, maxCommits + 1, showTagsConfig, showRemoteBranches, includeCommitsMentionedByReflogs, onlyFollowFirstParent, commitOrdering, remotes, hideRemotes, stashes, simplifyByDecoration, pathFilter!, hideBranches, headBranch, branchRefs);
+			const matchHashesPromise = this.getMatchingHashes(repo, maxCommits + 1, commitOrdering, pathFilter, logRoots, signal);
+			const logPromise = this.getLog(repo, maxCommits + 1, commitOrdering, pathFilter, logRoots, 0, signal);
 			commitsPromise = Promise.all([matchHashesPromise, logPromise]).then(([{ hashes }, logCommits]) => {
 				const moreAvailable = logCommits.length === maxCommits + 1;
 				if (moreAvailable) logCommits.pop();
@@ -188,14 +259,14 @@ export class DataSource extends Disposable {
 				};
 			});
 		} else {
-			commitsPromise = this.getLog(repo, branches, authors, maxCommits + 1, showTagsConfig, showRemoteBranches, includeCommitsMentionedByReflogs, onlyFollowFirstParent, commitOrdering, remotes, hideRemotes, stashes, simplifyByDecoration, null, hideBranches, headBranch, branchRefs).then((commits) => ({
+			commitsPromise = this.getLog(repo, maxCommits + 1, commitOrdering, null, logRoots, 0, signal).then((commits) => ({
 				commits: commits,
 				moreCommitsAvailable: commits.length === maxCommits + 1
 			}));
 		}
 
 		// Refs query (spawn #2) after commits to preserve spawn order
-		const refsPromise = this.getRefs(repo, showRemoteBranches, config.showRemoteHeads, hideRemotes).then((refData: GitRefData) => refData, (errorMessage: string) => errorMessage);
+		const refsPromise = this.getRefs(repo, showRemoteBranches, config.showRemoteHeads, hideRemotes, signal).then((refData: GitRefData) => refData, (errorMessage: string) => errorMessage);
 
 		return Promise.all([commitsPromise, refsPromise]).then(async (results) => {
 			let { commits, moreCommitsAvailable } = results[0];
@@ -219,7 +290,7 @@ export class DataSource extends Disposable {
 				&& pathFilterActive
 				&& !commits.some((c) => c.hash === refData.head)
 				&& (headBranch === null || !hideBranches.includes(headBranch))) {
-				const headCommit = await this.getCommitRecord(repo, refData.head);
+				const headCommit = await this.getCommitRecord(repo, refData.head, signal);
 				if (headCommit !== null) {
 					const commitHashSet = new Set(commits.map((c) => c.hash));
 					const rewrittenParents = headCommit.parents.filter((p) => commitHashSet.has(p));
@@ -235,8 +306,9 @@ export class DataSource extends Disposable {
 			if (refData.head !== null && config.showUncommittedChanges) {
 				for (i = 0; i < commits.length; i++) {
 					if (refData.head === commits[i].hash) {
-						const numUncommittedChanges = await this.getUncommittedChanges(repo);
+						const numUncommittedChanges = await this.getUncommittedChanges(repo, signal);
 						if (numUncommittedChanges > 0) {
+							uncommittedChangesShown = true;
 							commits.unshift({ hash: UNCOMMITTED, parents: [refData.head], author: '*', email: '', date: Math.round((new Date()).getTime() / 1000), message: 'Uncommitted Changes (' + numUncommittedChanges + ')' });
 						}
 						break;
@@ -348,7 +420,7 @@ export class DataSource extends Disposable {
 
 				const orphanedEntries = Array.from(orphanedByHash.entries());
 				const ancestors = await Promise.all(
-					orphanedEntries.map(([hash]) => this.findNearestAncestorInSet(repo, hash, commitLookup))
+					orphanedEntries.map(([hash]) => this.findNearestAncestorInSet(repo, hash, commitLookup, signal))
 				);
 				for (let j = 0; j < orphanedEntries.length; j++) {
 					const ancestor = ancestors[j];
@@ -362,18 +434,487 @@ export class DataSource extends Disposable {
 				}
 			}
 
+			// Only a page of plain commits that Git reported more commits after can be extended incrementally.
+			const unsafeReason = pathFilterActive
+				? 'a path filter is applied'
+				: stashes.length > 0
+					? 'the repository has stashes'
+					: includeCommitsMentionedByReflogs
+						? 'commits mentioned by reflogs are included'
+						: uncommittedChangesShown
+							? 'the repository has uncommitted changes'
+							: !moreCommitsAvailable
+								? 'there are no further commits'
+								: null;
+			const page = this.buildCommitPageCache(signature, this.getRefsFingerprint(refData), commits, unsafeReason);
+
 			return {
 				commits: commitNodes,
 				head: refData.head,
 				tags: unique(refData.tags.map((tag) => tag.name)),
 				moreCommitsAvailable: moreCommitsAvailable,
 				error: null,
-				pathFilterActive: pathFilterActive
+				pathFilterActive: pathFilterActive,
+				page: page,
+				isDelta: false,
+				staleReason: null
 			};
 		}).catch((errorMessage) => {
-			return { commits: [], head: null, tags: [], moreCommitsAvailable: false, error: errorMessage, pathFilterActive: false };
+			// A cancelled query is reported to the caller as a rejection, so that it isn't mistaken for a failed query.
+			if (signal !== undefined && signal.aborted) throw errorMessage;
+			return { commits: [], head: null, tags: [], moreCommitsAvailable: false, error: errorMessage, pathFilterActive: false, page: null, isDelta: false, staleReason: null };
 		});
 	}
+
+	/**
+	 * Get the commits that follow a previously loaded page, using `git log --skip` so that the commits that are
+	 * already displayed are neither queried again nor transferred again.
+	 *
+	 * The append is only performed when it can be proven safe: the query (other than the size of the window) and the
+	 * references it resolves must be unchanged, no path filter, stash, reflog or uncommitted change may be involved,
+	 * and the last commit of the previous page must still be the commit that Git places immediately before the new
+	 * commits. Otherwise the entire window is loaded by the caller.
+	 * @param query The query describing the commits to load.
+	 * @param cache The metadata of the page that is being extended.
+	 * @returns The page of commits that follow the previously loaded page, or the reason why it can't be appended to.
+	 */
+	private async getCommitsPageAppended(query: CommitsQuery, cache: CommitPageCache): Promise<{ page: CommitsPage | null, staleReason: string | null }> {
+		const config = getConfig();
+		const { repo, maxCommits, showTags, showRemoteBranches, commitOrdering, remotes, hideRemotes, pathFilter, signal } = query;
+		const stale = (staleReason: string) => ({ page: null, staleReason: staleReason });
+
+		if (!cache.appendable) return stale('the previously loaded page can\'t be extended (' + cache.unsafeReason + ')');
+		if (pathFilter !== null && pathFilter !== '') return stale('a path filter is applied');
+		if (this.getCommitQuerySignature(query) !== cache.signature) return stale('the query changed');
+		if (cache.count <= 0) return stale('the previously loaded page is empty');
+		const additional = maxCommits - cache.count;
+		if (additional <= 0) return stale('no additional commits were requested');
+
+		// Uncommitted changes are displayed at the top of the list, so they can't be expressed by appending commits.
+		if (config.showUncommittedChanges && await this.getUncommittedChanges(repo, signal) > 0) return stale('the repository has uncommitted changes');
+
+		const refData = await this.getRefs(repo, showRemoteBranches, config.showRemoteHeads, hideRemotes, signal);
+		if (this.getRefsFingerprint(refData) !== cache.refsFingerprint) return stale('the references changed');
+
+		const logRoots = this.buildLogBranchArgs(query);
+		// The last commit of the previous page is queried again (by skipping the commits before it) so that the overlap
+		// can be validated before the new commits are appended to the page that is already displayed.
+		const records = await this.getLog(repo, additional + 2, commitOrdering, null, logRoots, cache.count - 1, signal);
+		if (records.length === 0 || records[0].hash !== cache.boundaryHash || records[0].date !== cache.boundaryDate) {
+			return stale('the commits of the requested page changed');
+		}
+
+		const moreCommitsAvailable = records.length > additional + 1;
+		const appendedRecords = records.slice(1, moreCommitsAvailable ? additional + 1 : records.length);
+		const hashes = new Set(cache.hashes);
+		for (const record of appendedRecords) {
+			if (hashes.has(record.hash)) return stale('the requested commits overlap the previously loaded page');
+			hashes.add(record.hash);
+		}
+
+		const boundary = appendedRecords.length > 0 ? appendedRecords[appendedRecords.length - 1] : records[0];
+		return {
+			page: {
+				commits: this.annotateCommits(appendedRecords, refData, showTags, remotes),
+				head: refData.head,
+				tags: unique(refData.tags.map((tag) => tag.name)),
+				moreCommitsAvailable: moreCommitsAvailable,
+				error: null,
+				pathFilterActive: false,
+				page: {
+					signature: cache.signature,
+					refsFingerprint: cache.refsFingerprint,
+					boundaryHash: boundary.hash,
+					boundaryDate: boundary.date,
+					count: cache.count + appendedRecords.length,
+					hashes: hashes,
+					appendable: moreCommitsAvailable,
+					unsafeReason: moreCommitsAvailable ? null : 'there are no further commits'
+				},
+				isDelta: true,
+				staleReason: null
+			},
+			staleReason: null
+		};
+	}
+
+	/**
+	 * Build the metadata required to append the next page to a loaded page of commits.
+	 * @param signature The signature of the query that produced the page.
+	 * @param refsFingerprint The fingerprint of the references that the query resolved.
+	 * @param commits The commits of the page (only used when the page can be extended).
+	 * @param unsafeReason The reason why the page can't be extended, or NULL if it can be.
+	 */
+	private buildCommitPageCache(signature: string, refsFingerprint: string, commits: ReadonlyArray<GitCommitRecord>, unsafeReason: string | null): CommitPageCache {
+		const boundary = unsafeReason === null && commits.length > 0 ? commits[commits.length - 1] : null;
+		return {
+			signature: signature,
+			refsFingerprint: refsFingerprint,
+			boundaryHash: boundary !== null ? boundary.hash : '',
+			boundaryDate: boundary !== null ? boundary.date : 0,
+			count: boundary !== null ? commits.length : 0,
+			hashes: boundary !== null ? new Set(commits.map((commit) => commit.hash)) : new Set<string>(),
+			appendable: boundary !== null,
+			unsafeReason: boundary !== null ? null : unsafeReason !== null ? unsafeReason : 'the previously loaded page is empty'
+		};
+	}
+
+	/**
+	 * Get a signature of all of the inputs of a commits query that affect the commits that Git returns, other than the
+	 * size of the window (which is expected to change when the next page is appended).
+	 * @param query The query describing the commits to load.
+	 */
+	private getCommitQuerySignature(query: CommitsQuery): string {
+		const config = getConfig();
+		return JSON.stringify([
+			query.repo, query.branches, query.authors, query.showTags, query.showRemoteBranches,
+			query.includeCommitsMentionedByReflogs, query.onlyFollowFirstParent, query.commitOrdering,
+			query.remotes, query.hideRemotes, query.hideBranches ?? [], query.headBranch ?? null,
+			query.branchRefs ?? null, query.simplifyByDecoration, query.pathFilter,
+			query.stashes.map((stash) => [stash.hash, stash.baseHash]),
+			// The Extension Settings that change the commits that Git returns
+			config.dateType, config.useMailmap, config.showSignatureStatus && this.gitExecutableSupportsGpgInfo,
+			config.showCommitsOnlyReferencedByTags, config.showUncommittedChanges
+		]);
+	}
+
+	/**
+	 * Get a fingerprint of the references that a commits query resolves, used to prove that they are unchanged.
+	 * @param refData The references of the repository.
+	 */
+	private getRefsFingerprint(refData: GitRefData): string {
+		return JSON.stringify([refData.head, refData.heads, refData.tags, refData.remotes]);
+	}
+
+	/**
+	 * Annotate a set of commits with the references that point to them.
+	 * @param commits The commits to annotate.
+	 * @param refData The references of the repository.
+	 * @param showTags Should the tags be annotated.
+	 * @param remotes An array of known remotes.
+	 */
+	private annotateCommits(commits: ReadonlyArray<GitCommitRecord>, refData: GitRefData, showTags: boolean, remotes: ReadonlyArray<string>): GitCommit[] {
+		const lookup: { [hash: string]: number } = {};
+		const nodes: DeepWriteable<GitCommit>[] = [];
+		for (let i = 0; i < commits.length; i++) {
+			lookup[commits[i].hash] = i;
+			nodes.push({ ...commits[i], heads: [], tags: [], remotes: [], stash: null, isSyntheticParent: false, isPathFilterMatch: true });
+		}
+		for (const head of refData.heads) {
+			if (typeof lookup[head.hash] === 'number') nodes[lookup[head.hash]].heads.push(head.name);
+		}
+		if (showTags) {
+			for (const tag of refData.tags) {
+				if (typeof lookup[tag.hash] === 'number') nodes[lookup[tag.hash]].tags.push({ name: tag.name, annotated: tag.annotated });
+			}
+		}
+		for (const remote of refData.remotes) {
+			if (typeof lookup[remote.hash] === 'number') {
+				const knownRemote = remotes.find((name) => remote.name.startsWith(name + '/'));
+				nodes[lookup[remote.hash]].remotes.push({ name: remote.name, remote: knownRemote !== undefined ? knownRemote : null });
+			}
+		}
+		return nodes;
+	}
+
+	/**
+	 * Find the commits (and the stashes) of the graph that match a keyword.
+	 *
+	 * The complete history that the graph is displaying is searched (as limited by its branches, authors and path
+	 * filter), rather than only the page of commits that is currently loaded. The references, the decorations and
+	 * the uncommitted changes of the graph aren't queried, and only the hash, subject and body of each commit are
+	 * transferred from Git. Every match is reported in a single response, in the order that the graph displays them.
+	 * @param graph The query that the Webview is displaying the commits of the graph with.
+	 * @param query The keyword to match (empty => no matches).
+	 * @param caseSensitive Should the keyword be matched case-sensitively.
+	 * @param regex Should the keyword be used as a regular expression.
+	 * @param signal Cancels the Git query (optional).
+	 * @returns The matches in the order that the graph displays them, and the error (if any).
+	 */
+	public async findCommits(graph: RequestLoadCommits, query: string, caseSensitive: boolean, regex: boolean, signal?: AbortSignal): Promise<{ matches: FindCommitMatch[], error: ErrorInfo }> {
+		if (!query || (!regex && !query.trim())) return { matches: [], error: null };
+
+		try {
+			if (regex) new RegExp(query, caseSensitive ? 'u' : 'iu');
+		} catch (error) {
+			return { matches: [], error: 'Invalid regular expression: ' + String(error) };
+		}
+		try {
+			const roots = this.buildLogBranchArgs(graph);
+			const args = ['-c', 'log.showSignature=false', 'log', '--' + graph.commitOrdering + '-order'];
+			let pathMatches: Set<string> | null = null;
+			if (graph.pathFilter) {
+				pathMatches = new Set();
+				const paths = [...args, '--format=%H%x00', ...roots.args, '--', ...this.parsePathFilter(graph.pathFilter)];
+				for await (const hash of this.findFields(graph.repo, paths, roots.stdin, signal)) pathMatches.add(hash.trim());
+			}
+			args.push('--format=' + FIND_COMMITS_FORMAT, ...roots.args);
+			this.appendLogPaths(args, graph.pathFilter);
+			const fields = this.findFields(graph.repo, args, roots.stdin, signal);
+			const matches = await findInLog(fields, query, caseSensitive, regex, pathMatches, graph.stashes, signal);
+			if (signal?.aborted) throw GIT_QUERY_CANCELLED_MSG;
+			return { matches, error: null };
+		} catch (error) {
+			// A cancelled query is reported to the caller as a rejection, so that it isn't mistaken for a failed query.
+			if (signal?.aborted) throw GIT_QUERY_CANCELLED_MSG;
+			return { matches: [], error: String(error) };
+		}
+	}
+
+	private async *findFields(repo: string, args: string[], stdin?: string, signal?: AbortSignal) {
+		if (this.gitExecutable === null) throw UNABLE_TO_FIND_GIT_MSG;
+		if (signal?.aborted) throw GIT_QUERY_CANCELLED_MSG;
+		this.logger.logCmd('git', args);
+		const git = cp.spawn(this.gitExecutable.path, args, { cwd: repo, env: { ...process.env, ...this.askpassEnv } });
+		git.stdin.on('error', () => { /* A failed Git process may close stdin early. */ });
+		git.stdin.end(stdin);
+		yield* readFields(git, signal);
+	}
+
+	/**
+	 * Search the history of a repository.
+	 * @param repo The path of the repository.
+	 * @param query The literal (case-insensitive) keyword to match. When searching the whole repository, it is
+	 *   matched against the message and the hash of commits, and against the selector, message and hash of stashes.
+	 *   When following a file, it is matched against the message and the hash of the revisions of the file.
+	 *   Empty => all commits (and stashes).
+	 * @param pathFilter The literal, repo-relative path of the file to follow (unused when `followFrom` is NULL).
+	 * @param offset The number of matches (or followed revisions) to skip.
+	 * @param followFrom A commit hash or `HEAD` to follow the file at `pathFilter` from, or NULL => search the
+	 *   whole repository.
+	 * @returns Up to `SEARCH_HISTORY_PAGE_SIZE` entries, whether more entries exist, and the error (if any).
+	 */
+	public searchHistory(repo: string, query: string, pathFilter: string, offset: number, followFrom: string | null, signal?: AbortSignal): Promise<{ entries: HistoryEntry[], more: boolean, error: ErrorInfo }> {
+		if (followFrom !== null) {
+			if (!SEARCH_HISTORY_FOLLOW_REVISION_REGEXP.test(followFrom)) {
+				return Promise.resolve({ entries: [], more: false, error: 'Unable to follow the history of the file, "' + followFrom + '" is not a commit hash or "HEAD".' });
+			}
+			if (pathFilter === '') {
+				return Promise.resolve({ entries: [], more: false, error: 'Unable to follow the history of the file, as no path was provided.' });
+			}
+		}
+		const safeOffset = isFinite(offset) ? Math.max(0, Math.floor(offset)) : 0, trimmedQuery = query.trim();
+		return (followFrom !== null
+			? this.searchFileHistory(repo, trimmedQuery, pathFilter, safeOffset, followFrom, signal)
+			: this.searchRepositoryHistory(repo, trimmedQuery, safeOffset, signal)
+		).catch(error => {
+			// A cancelled query is reported to the caller as a rejection, so that it isn't mistaken for a failed query.
+			if (signal !== undefined && signal.aborted) throw error;
+			return { entries: [], more: false, error: String(error) };
+		});
+	}
+
+	/**
+	 * Retrieve a single page of the revisions of a file, following the file backwards from `followFrom` (including
+	 * the renames and the deletion of the file).
+	 *
+	 * `git log --follow` stops tracking renames at the first revision that is removed by a filter, which would
+	 * report the wrong path for the older revisions. The keyword is therefore matched to the entries here instead.
+	 */
+	private async searchFileHistory(repo: string, query: string, pathFilter: string, offset: number, followFrom: string, signal?: AbortSignal): Promise<{ entries: HistoryEntry[], more: boolean, error: ErrorInfo }> {
+		let window = offset + SEARCH_HISTORY_PAGE_SIZE + 1;
+		for (; ;) {
+			const rawEntries = await this.getFollowedHistoryEntries(repo, pathFilter, window, followFrom, signal);
+			const matches = this.filterHistoryEntries(rawEntries, query);
+			if (matches.length > offset + SEARCH_HISTORY_PAGE_SIZE) {
+				return { entries: matches.slice(offset, offset + SEARCH_HISTORY_PAGE_SIZE), more: true, error: null };
+			}
+			if (rawEntries.length < window) {
+				return { entries: matches.slice(offset), more: false, error: null };
+			}
+			window *= 2;
+		}
+	}
+
+	/**
+	 * Retrieve a single page of the commits and stashes of the whole repository that match `query`.
+	 *
+	 * The most precise matches are reported first:
+	 * 1. Commits whose hash starts with `query` (when `query` is hexadecimal),
+	 * 2. Stashes whose selector, message or hash matches `query` (every stash is considered, not just the most
+	 *    recent one, and those entries report the selector of the stash),
+	 * 3. Commits on any branch, remote or tag (as well as `HEAD`) whose message contains `query`.
+	 *
+	 * Only the window of commits that is required to fill the page is retrieved from Git, so that the whole history
+	 * of the repository isn't passed to the Git Graph View.
+	 */
+	private async searchRepositoryHistory(repo: string, query: string, offset: number, signal?: AbortSignal): Promise<{ entries: HistoryEntry[], more: boolean, error: ErrorInfo }> {
+		const priorityEntries = await this.getPriorityHistoryEntries(repo, query, signal), priorityPage = priorityEntries.slice(offset, offset + SEARCH_HISTORY_PAGE_SIZE);
+		if (priorityEntries.length > offset + SEARCH_HISTORY_PAGE_SIZE) {
+			// The page is entirely made up of the highest priority matches, so Git doesn't need to be queried.
+			return { entries: priorityPage, more: true, error: null };
+		}
+
+		const messageSkip = Math.max(0, offset - priorityEntries.length), messageWindow = SEARCH_HISTORY_PAGE_SIZE + 1 - priorityPage.length;
+		const messages = await this.getCommitMessageHistoryEntries(repo, query, messageWindow, messageSkip, signal);
+		return {
+			entries: dedupeHistoryEntries(priorityPage.concat(messages)).slice(0, SEARCH_HISTORY_PAGE_SIZE),
+			more: messages.length > SEARCH_HISTORY_PAGE_SIZE - priorityPage.length,
+			error: null
+		};
+	}
+
+	/**
+	 * Get the entries that match `query` more precisely than by the message of a commit: commits whose hash starts
+	 * with `query` (from the entire object database of the repository), and stashes whose selector, message or hash
+	 * matches `query` (from the entire stash list of the repository).
+	 */
+	private async getPriorityHistoryEntries(repo: string, query: string, signal?: AbortSignal): Promise<HistoryEntry[]> {
+		const lowerQuery = query.toLowerCase(), matchHash = SEARCH_HISTORY_HASH_REGEXP.test(query);
+		const stashes = await this.getStashes(repo, signal), stashSelectors: { [hash: string]: string } = {}, stashEntries: HistoryEntry[] = [];
+		for (let i = 0; i < stashes.length; i++) {
+			const selector = getStashSelector(stashes[i].selector, i);
+			stashSelectors[stashes[i].hash] = selector;
+			if (query === ''
+				|| selector.toLowerCase().indexOf(lowerQuery) !== -1
+				|| stashes[i].message.toLowerCase().indexOf(lowerQuery) !== -1
+				|| (matchHash && stashes[i].hash.toLowerCase().startsWith(lowerQuery))) {
+				stashEntries.push({ hash: stashes[i].hash, message: stashes[i].message, author: stashes[i].author, date: stashes[i].date, path: null, stashSelector: selector });
+			}
+		}
+
+		const hashEntries = (matchHash ? await this.getHashMatchedHistoryEntries(repo, query, signal) : []).map((entry) => {
+			// A commit that is a stash reports the selector of the stash, so that it is displayed as a stash.
+			const selector = stashSelectors[entry.hash];
+			return typeof selector === 'string' ? { ...entry, stashSelector: selector } : entry;
+		});
+		return dedupeHistoryEntries(hashEntries.concat(stashEntries));
+	}
+
+	/**
+	 * Get the commits of the repository whose hash starts with `query`.
+	 *
+	 * The objects are resolved from the entire object database of the repository (rather than only from the commits
+	 * that have been loaded into the Git Graph View), and only the objects that are commits are kept.
+	 * @param query A hexadecimal keyword (of any case) that is a prefix of the hash of a commit.
+	 */
+	private async getHashMatchedHistoryEntries(repo: string, query: string, signal?: AbortSignal): Promise<HistoryEntry[]> {
+		const lowerQuery = query.toLowerCase();
+		const objectIds = await this.spawnGit(['rev-parse', '--disambiguate=' + lowerQuery], repo, (stdout) => {
+			return stdout.split(EOL_REGEX).filter((line) => line !== '');
+		}, undefined, signal);
+		if (objectIds.length === 0) return [];
+
+		const commitIds = await this.spawnGit(['cat-file', '--batch-check=%(objectname) %(objecttype)'], repo, (stdout) => {
+			const ids: string[] = [];
+			for (const line of stdout.split(EOL_REGEX)) {
+				const fields = line.split(' ');
+				if (fields.length === 2 && fields[1] === 'commit') ids.push(fields[0]);
+			}
+			return ids;
+		}, objectIds.join('\n') + '\n', signal);
+		if (commitIds.length === 0) return [];
+
+		// The exact hash is the most precise match, so it is reported before the other matches of the prefix.
+		commitIds.sort();
+		const exactIndex = commitIds.indexOf(lowerQuery);
+		if (exactIndex > 0) commitIds.unshift(commitIds.splice(exactIndex, 1)[0]);
+
+		return this.spawnGit([
+			'-c', 'log.showSignature=false', 'log', '--no-walk',
+			'--format=' + SEARCH_HISTORY_FORMAT_FIELDS.join(SEARCH_HISTORY_FORMAT_SEPARATOR), '--stdin'
+		], repo, (stdout) => this.parseHistory(stdout), commitIds.join('\n') + '\n', signal);
+	}
+
+	/**
+	 * Run the Git query for a window of the commits of the whole repository whose message matches `query`.
+	 * @param window The maximum number of entries Git should return.
+	 * @param skip The number of matches Git should skip.
+	 */
+	private getCommitMessageHistoryEntries(repo: string, query: string, window: number, skip: number, signal?: AbortSignal): Promise<HistoryEntry[]> {
+		const args = [
+			'-c', 'log.showSignature=false', '-c', 'core.quotePath=false', 'log',
+			'--format=' + SEARCH_HISTORY_FORMAT_FIELDS.join(SEARCH_HISTORY_FORMAT_SEPARATOR),
+			'--max-count=' + window,
+			// Stashes are matched against their selector, message and hash, so they are excluded here so that the
+			// page boundaries of the message matches are consistent with the entries that were already reported.
+			'--exclude=refs/stash', '--all', '-i', '-F'
+		];
+		if (skip > 0) args.push('--skip=' + skip);
+		if (query !== '') args.push('--grep=' + query);
+		args.push('--');
+		return this.spawnGit(args, repo, (stdout) => this.parseHistory(stdout), undefined, signal);
+	}
+
+	/**
+	 * Run the Git query for a window of the revisions of a file, following renames from `followFrom`.
+	 * @param window The maximum number of revisions Git should return.
+	 */
+	private getFollowedHistoryEntries(repo: string, pathFilter: string, window: number, followFrom: string, signal?: AbortSignal): Promise<HistoryEntry[]> {
+		return this.spawnGit([
+			'-c', 'log.showSignature=false', '-c', 'core.quotePath=false', 'log',
+			'--format=' + SEARCH_HISTORY_FOLLOW_MARKER + SEARCH_HISTORY_FORMAT_FIELDS.join('%x00'),
+			'--max-count=' + window,
+			// The paths of the revisions are only tracked when following a file, so `--name-status` is requested with
+			// rename detection enabled.
+			'--follow', '--name-status', '-z', '--find-renames', followFrom,
+			'--', ':(literal)' + pathFilter
+		], repo, (stdout) => this.parseFollowedHistory(stdout, pathFilter), undefined, signal);
+	}
+
+	/**
+	 * Apply the keyword filter to a set of followed history entries.
+	 * @param entries The entries returned by Git.
+	 * @param query The literal (case-insensitive) keyword to match against the message or the hash of the revision.
+	 */
+	private filterHistoryEntries(entries: HistoryEntry[], query: string): HistoryEntry[] {
+		if (query === '') return entries;
+		const lowerQuery = query.toLowerCase(), matchHash = SEARCH_HISTORY_HASH_REGEXP.test(query);
+		return entries.filter((entry) =>
+			entry.message.toLowerCase().indexOf(lowerQuery) !== -1
+			|| (matchHash && entry.hash.toLowerCase().startsWith(lowerQuery))
+		);
+	}
+
+	/**
+	 * Parse the output of a history search of the commits of the whole repository.
+	 * @param stdout The output of Git.
+	 */
+	private parseHistory(stdout: string): HistoryEntry[] {
+		const lines = stdout.split(EOL_REGEX), entries: HistoryEntry[] = [];
+		for (let i = 0; i < lines.length; i++) {
+			if (lines[i] === '') continue;
+			const fields = lines[i].split(SEARCH_HISTORY_FIELD_SEPARATOR);
+			if (fields.length !== SEARCH_HISTORY_FORMAT_FIELDS.length) continue;
+			entries.push({ hash: fields[0], author: fields[1], date: parseInt(fields[2]), message: fields[3], path: null });
+		}
+		return entries;
+	}
+
+	/**
+	 * Parse the output of `git log --follow --name-status -z`.
+	 *
+	 * The paths are tracked from the most recent revision being followed, so that each entry reports the path of the
+	 * file at its own revision (as well as at the revision that renamed or deleted it).
+	 * @param stdout The output of Git.
+	 * @param followPath The path of the file at the revision that is being followed from.
+	 */
+	private parseFollowedHistory(stdout: string, followPath: string): HistoryEntry[] {
+		const fields = stdout.split('\x00'), entries: Writeable<HistoryEntry>[] = [];
+		let currentPath = followPath;
+		let entry: Writeable<HistoryEntry> | null = null;
+		for (let i = 0; i < fields.length;) {
+			// Only status tokens have a leading newline. Never split, unquote or trim a filename.
+			const token = fields[i++].replace(/^\r?\n/, '');
+			if (!token) continue;
+			if (token.startsWith(SEARCH_HISTORY_FOLLOW_MARKER)) {
+				if (i + 3 > fields.length) break;
+				const hash = token.slice(SEARCH_HISTORY_FOLLOW_MARKER.length);
+				entry = { hash, author: fields[i++], date: parseInt(fields[i++]), message: fields[i++], path: currentPath };
+				entries.push(entry);
+			} else if (entry && i < fields.length) {
+				currentPath = fields[i++];
+				if (token.startsWith('R') || token.startsWith('C')) {
+					// Git reports the old name first. Earlier revisions still use it.
+					entry.path = fields[i++] ?? null;
+				} else {
+					entry.path = token === 'D' ? null : currentPath;
+				}
+			}
+		}
+		return entries;
+	}
+
 
 	/**
 	 * Get various Git config variables for a repository that are consumed by the Git Graph View.
@@ -710,6 +1251,34 @@ export class DataSource extends Disposable {
 				resolve(submodules);
 			});
 		});
+	}
+
+	/**
+	 * Get the paths of the files that are currently tracked by a repository, for the paths autocomplete of the
+	 * Webview. This is requested once per opening of the Paths dropdown, so that no Git query is run per keystroke.
+	 * @param repo The path of the repository.
+	 * @returns The repo-relative paths of the tracked files, and the ErrorInfo (if the query failed).
+	 */
+	public getTrackedFilePaths(repo: string): Promise<{ paths: string[], error: ErrorInfo }> {
+		// `-z` separates the paths with NUL bytes and outputs them verbatim (without quoting), so that paths containing
+		// spaces, quotes or non-ASCII characters are returned unchanged. `--cached` lists the files in the index, which
+		// are the tracked files of the repository: directories are never listed, and the Webview derives the folders
+		// from these paths.
+		return this.spawnGit(['ls-files', '-z', '--cached'], repo, (stdout) => {
+			const paths: string[] = [], seen = new Set<string>();
+			for (const entry of stdout.split('\0')) {
+				// The output is NUL terminated (so the final entry is always empty). An unmerged path is listed once for
+				// each stage of the conflict, so it is only returned once.
+				if (entry !== '' && !seen.has(entry)) {
+					seen.add(entry);
+					paths.push(entry);
+				}
+			}
+			return paths;
+		}).then(
+			(paths) => ({ paths: paths, error: null }),
+			(error) => ({ paths: [], error: String(error) })
+		);
 	}
 
 
@@ -1876,25 +2445,12 @@ export class DataSource extends Disposable {
 		});
 	}
 
-	/**
-	 * Get the raw commits in a repository.
-	 * @param repo The path of the repository.
-	 * @param branches The list of branch heads to display, or NULL (show all).
-	 * @param num The maximum number of commits to return.
-	 * @param includeTags Include commits only referenced by tags.
-	 * @param includeRemotes Include remote branches.
-	 * @param includeCommitsMentionedByReflogs Include commits mentioned by reflogs.
-	 * @param onlyFollowFirstParent Only follow the first parent of commits.
-	 * @param order The order for commits to be returned.
-	 * @param remotes An array of the known remotes.
-	 * @param hideRemotes An array of hidden remotes.
-	 * @param stashes An array of all stashes in the repository.
-	 * @returns An array of commits.
-	 */
-	/**
-	 * Build the common branch/remote/tag arguments for git log commands.
-	 */
-	private buildLogBranchArgs(branches: ReadonlyArray<string> | null, authors: ReadonlyArray<string> | null, includeTags: boolean, includeRemotes: boolean, includeCommitsMentionedByReflogs: boolean, onlyFollowFirstParent: boolean, remotes: ReadonlyArray<string>, hideRemotes: ReadonlyArray<string>, stashes: ReadonlyArray<GitStash>, simplifyByDecoration: boolean, hideBranches: ReadonlyArray<string> = [], headBranch: string | null = null, branchRefs: ReadonlyArray<string> | null = null) {
+	/** Use the same visible roots and traversal options for full loads, appends and Find. */
+	private buildLogBranchArgs(query: CommitsQuery) {
+		const { branches, authors, showRemoteBranches: includeRemotes, includeCommitsMentionedByReflogs,
+			onlyFollowFirstParent, remotes, hideRemotes, stashes, simplifyByDecoration, hideBranches = [],
+			headBranch = null, branchRefs = null } = query;
+		const includeTags = query.showTags && getConfig().showCommitsOnlyReferencedByTags;
 		const args: string[] = [], revisions: string[] = [];
 		if (simplifyByDecoration) {
 			args.push('--simplify-by-decoration');
@@ -1944,28 +2500,21 @@ export class DataSource extends Disposable {
 		return { args, stdin: revisions.length > 0 ? revisions.join('\n') + '\n' : undefined };
 	}
 
-	private getLog(repo: string, branches: ReadonlyArray<string> | null, authors: ReadonlyArray<string> | null, num: number, includeTags: boolean, includeRemotes: boolean, includeCommitsMentionedByReflogs: boolean, onlyFollowFirstParent: boolean, order: CommitOrdering, remotes: ReadonlyArray<string>, hideRemotes: ReadonlyArray<string>, stashes: ReadonlyArray<GitStash>, simplifyByDecoration: boolean, pathFilter: string | null, hideBranches: ReadonlyArray<string> = [], headBranch: string | null = null, branchRefs: ReadonlyArray<string> | null = null, sinceDate?: number, beforeDate?: number, startCommit?: string) {
+	/**
+	 * Get the raw commits in a repository.
+	 * @param repo The path of the repository.
+	 * @param num The maximum number of commits to return.
+	 * @param order The order for commits to be returned.
+	 * @param pathFilter The path filter to apply, or NULL (no path filter).
+	 * @param logRoots The branch/remote/tag arguments of the query.
+	 * @param skip The number of commits to skip (used to append a page of commits).
+	 * @param signal Cancels the Git subprocess (optional).
+	 */
+	private getLog(repo: string, num: number, order: CommitOrdering, pathFilter: string | null, logRoots: { args: string[], stdin?: string }, skip: number = 0, signal?: AbortSignal) {
 		const args = ['-c', 'log.showSignature=false', 'log', '--max-count=' + num, '--format=' + this.gitFormatLog, '--' + order + '-order'];
-		let stdin: string | undefined;
-		if (sinceDate !== undefined) {
-			args.push('--after=' + sinceDate);
-		}
-		if (beforeDate !== undefined) {
-			args.push('--before=' + beforeDate);
-		}
-		if (startCommit) {
-			args.push(startCommit);
-		} else {
-			const logRoots = this.buildLogBranchArgs(branches, authors, includeTags, includeRemotes, includeCommitsMentionedByReflogs, onlyFollowFirstParent, remotes, hideRemotes, stashes, simplifyByDecoration, hideBranches, headBranch, branchRefs);
-			args.push(...logRoots.args);
-			stdin = logRoots.stdin;
-		}
-		if (pathFilter !== null && pathFilter !== '') {
-			args.push('--full-history', '--simplify-merges', '--');
-			args.push(...this.parsePathFilter(pathFilter));
-		} else {
-			args.push('--');
-		}
+		if (skip > 0) args.push('--skip=' + skip);
+		args.push(...logRoots.args);
+		this.appendLogPaths(args, pathFilter);
 
 		return this.spawnGit(args, repo, (stdout) => {
 			let lines = stdout.split(EOL_REGEX);
@@ -1976,16 +2525,15 @@ export class DataSource extends Disposable {
 				commits.push({ hash: line[0], parents: line[1] !== '' ? line[1].split(' ') : [], author: line[2], email: line[3], date: parseInt(line[4]), message: line[5] });
 			}
 			return commits;
-		}, stdin);
+		}, logRoots.stdin, signal);
 	}
 
 	/**
 	 * Get matching commit hashes for a path filter.
 	 * @returns Ordered matches (date DESC) and a Set for quick lookup.
 	 */
-	private getMatchingHashes(repo: string, branches: ReadonlyArray<string> | null, authors: ReadonlyArray<string> | null, num: number, includeTags: boolean, includeRemotes: boolean, includeCommitsMentionedByReflogs: boolean, onlyFollowFirstParent: boolean, order: CommitOrdering, remotes: ReadonlyArray<string>, hideRemotes: ReadonlyArray<string>, stashes: ReadonlyArray<GitStash>, simplifyByDecoration: boolean, pathFilter: string, hideBranches: ReadonlyArray<string> = [], headBranch: string | null = null, branchRefs: ReadonlyArray<string> | null = null): Promise<{ matches: { hash: string, date: number }[], hashes: Set<string> }> {
+	private getMatchingHashes(repo: string, num: number, order: CommitOrdering, pathFilter: string, logRoots: { args: string[], stdin?: string }, signal?: AbortSignal): Promise<{ matches: { hash: string, date: number }[], hashes: Set<string> }> {
 		const args = ['-c', 'log.showSignature=false', 'log', '--max-count=' + num, '--format=%H%x00%ct', '--' + order + '-order'];
-		const logRoots = this.buildLogBranchArgs(branches, authors, includeTags, includeRemotes, includeCommitsMentionedByReflogs, onlyFollowFirstParent, remotes, hideRemotes, stashes, simplifyByDecoration, hideBranches, headBranch, branchRefs);
 		args.push(...logRoots.args);
 		args.push('--');
 		args.push(...this.parsePathFilter(pathFilter));
@@ -2001,7 +2549,12 @@ export class DataSource extends Disposable {
 				hashes.add(parts[0]);
 			}
 			return { matches, hashes };
-		}, logRoots.stdin);
+		}, logRoots.stdin, signal);
+	}
+
+	private appendLogPaths(args: string[], pathFilter: string | null) {
+		if (pathFilter) args.push('--full-history', '--simplify-merges', '--', ...this.parsePathFilter(pathFilter));
+		else args.push('--');
 	}
 
 	/**
@@ -2017,7 +2570,7 @@ export class DataSource extends Disposable {
 	 * @param hash The commit hash to retrieve.
 	 * @returns The commit record, or null if not found.
 	 */
-	private getCommitRecord(repo: string, hash: string): Promise<GitCommitRecord | null> {
+	private getCommitRecord(repo: string, hash: string, signal?: AbortSignal): Promise<GitCommitRecord | null> {
 		return this.spawnGit(
 			['-c', 'log.showSignature=false', 'log', '--max-count=1', '--format=' + this.gitFormatLog, hash],
 			repo,
@@ -2027,7 +2580,8 @@ export class DataSource extends Disposable {
 				const parts = line.split(GIT_LOG_SEPARATOR);
 				if (parts.length !== 6) return null;
 				return { hash: parts[0], parents: parts[1] !== '' ? parts[1].split(' ') : [], author: parts[2], email: parts[3], date: parseInt(parts[4]), message: parts[5] };
-			}
+			},
+			undefined, signal
 		);
 	}
 
@@ -2039,7 +2593,7 @@ export class DataSource extends Disposable {
 	 * @param commitLookup A lookup of commit hashes to their index in the commit list.
 	 * @returns The hash of the nearest ancestor in commitLookup, or null if none found.
 	 */
-	private findNearestAncestorInSet(repo: string, hash: string, commitLookup: { [hash: string]: number }): Promise<string | null> {
+	private findNearestAncestorInSet(repo: string, hash: string, commitLookup: { [hash: string]: number }, signal?: AbortSignal): Promise<string | null> {
 		return this.spawnGit(
 			['rev-list', '--max-count=1000', hash],
 			repo,
@@ -2051,7 +2605,8 @@ export class DataSource extends Disposable {
 					}
 				}
 				return null;
-			}
+			},
+			undefined, signal
 		);
 	}
 
@@ -2064,7 +2619,7 @@ export class DataSource extends Disposable {
 	 * @param hideRemotes An array of hidden remotes.
 	 * @returns The references data.
 	 */
-	private getRefs(repo: string, showRemoteBranches: boolean, showRemoteHeads: boolean, hideRemotes: ReadonlyArray<string>) {
+	private getRefs(repo: string, showRemoteBranches: boolean, showRemoteHeads: boolean, hideRemotes: ReadonlyArray<string>, signal?: AbortSignal) {
 		let args = ['show-ref'];
 		if (!showRemoteBranches) args.push('--heads', '--tags');
 		args.push('-d', '--head');
@@ -2095,7 +2650,7 @@ export class DataSource extends Disposable {
 				}
 			}
 			return refData;
-		});
+		}, undefined, signal);
 	}
 
 	/**
@@ -2124,9 +2679,10 @@ export class DataSource extends Disposable {
 	/**
 	 * Get the stashes in a repository.
 	 * @param repo The path of the repository.
+	 * @param signal Optional signal that terminates the Git subprocess when it is aborted.
 	 * @returns An array of stashes.
 	 */
-	private getStashes(repo: string) {
+	private getStashes(repo: string, signal?: AbortSignal) {
 		return this.spawnGit(['reflog', '--format=' + this.gitFormatStash, 'refs/stash', '--'], repo, (stdout) => {
 			let lines = stdout.split(EOL_REGEX);
 			let stashes: GitStash[] = [];
@@ -2146,7 +2702,11 @@ export class DataSource extends Disposable {
 				});
 			}
 			return stashes;
-		}).catch(() => <GitStash[]>[]);
+		}, undefined, signal).catch((error) => {
+			// A cancelled query is reported to the caller, so that it isn't mistaken for a repository without stashes.
+			if (signal !== undefined && signal.aborted) throw error;
+			return <GitStash[]>[];
+		});
 	}
 
 	/**
@@ -2211,13 +2771,14 @@ export class DataSource extends Disposable {
 	/**
 	 * Get the number of uncommitted changes in a repository.
 	 * @param repo The path of the repository.
+	 * @param signal Cancels the Git subprocess (optional).
 	 * @returns The number of uncommitted changes.
 	 */
-	private getUncommittedChanges(repo: string) {
+	private getUncommittedChanges(repo: string, signal?: AbortSignal) {
 		return this.spawnGit(['status', '--untracked-files=' + (getConfig().showUntrackedFiles ? 'all' : 'no'), '--porcelain'], repo, (stdout) => {
 			const numLines = stdout.split(EOL_REGEX).length;
 			return numLines > 1 ? numLines - 1 : 0;
-		});
+		}, undefined, signal);
 	}
 
 	/**
@@ -2324,9 +2885,10 @@ export class DataSource extends Disposable {
 	 * @param repo The repository to run the command in.
 	 * @param resolveValue A callback invoked to resolve the data from `stdout`.
 	 * @param stdin Optional input to write to Git's standard input.
+	 * @param signal Optional signal that terminates the Git subprocess when it is aborted.
 	 */
-	private spawnGit<T>(args: string[], repo: string, resolveValue: { (stdout: string): T }, stdin?: string) {
-		return this._spawnGit(args, repo, (stdout) => resolveValue(stdout.toString()), false, stdin);
+	private spawnGit<T>(args: string[], repo: string, resolveValue: { (stdout: string): T }, stdin?: string, signal?: AbortSignal) {
+		return this._spawnGit(args, repo, (stdout) => resolveValue(stdout.toString()), false, stdin, signal);
 	}
 
 	/**
@@ -2336,18 +2898,33 @@ export class DataSource extends Disposable {
 	 * @param resolveValue A callback invoked to resolve the data from `stdout` and `stderr`.
 	 * @param ignoreExitCode Ignore the exit code returned by Git (default: `FALSE`).
 	 * @param stdin Optional input to write to Git's standard input.
+	 * @param signal Optional signal that terminates the Git subprocess when it is aborted.
 	 */
-	private _spawnGit<T>(args: string[], repo: string, resolveValue: { (stdout: Buffer, stderr: string): T }, ignoreExitCode: boolean = false, stdin?: string) {
+	private _spawnGit<T>(args: string[], repo: string, resolveValue: { (stdout: Buffer, stderr: string): T }, ignoreExitCode: boolean = false, stdin?: string, signal?: AbortSignal) {
 		return new Promise<T>((resolve, reject) => {
 			if (this.gitExecutable === null) {
 				return reject(UNABLE_TO_FIND_GIT_MSG);
+			}
+			if (signal !== undefined && signal.aborted) {
+				return reject(GIT_QUERY_CANCELLED_MSG);
 			}
 
 			const git = cp.spawn(this.gitExecutable.path, args, {
 				cwd: repo,
 				env: Object.assign({}, process.env, this.askpassEnv)
 			});
+
+			// Terminate the Git subprocess when the query that it is running for has been superseded.
+			let cancelled = false;
+			const onAbort = () => {
+				cancelled = true;
+				git.kill();
+			};
+			if (signal !== undefined) signal.addEventListener('abort', onAbort);
+
 			resolveSpawnOutput(git).then((values) => {
+				if (signal !== undefined) signal.removeEventListener('abort', onAbort);
+				if (cancelled) return reject(GIT_QUERY_CANCELLED_MSG);
 				const status = values[0], stdout = values[1], stderr = values[2];
 				if (status.code === 0 || ignoreExitCode) {
 					resolve(resolveValue(stdout, stderr));
@@ -2365,7 +2942,33 @@ export class DataSource extends Disposable {
 		});
 	}
 }
+/**
+ * Remove the duplicate entries (i.e. the entries of the same commit) from a list of history entries, preserving the
+ * first occurrence (which is the highest priority match).
+ * @param entries The history entries.
+ * @returns The history entries, without duplicates.
+ */
+function dedupeHistoryEntries(entries: ReadonlyArray<HistoryEntry>): HistoryEntry[] {
+	const seen = new Set<string>(), deduped: HistoryEntry[] = [];
+	for (const entry of entries) {
+		if (seen.has(entry.hash)) continue;
+		seen.add(entry.hash);
+		deduped.push(entry);
+	}
+	return deduped;
+}
 
+/**
+ * Convert the selector of a stash reflog entry (e.g. `refs/stash@{0}`) to the selector that is displayed in the Git
+ * Graph View (e.g. `stash@{0}`).
+ * @param selector The selector of the stash.
+ * @param index The index of the stash (0 = the most recent stash).
+ * @returns The selector of the stash, as it is displayed in the Git Graph View.
+ */
+function getStashSelector(selector: string, index: number): string {
+	const nameStart = selector.lastIndexOf('/'), name = nameStart !== -1 ? selector.substring(nameStart + 1) : selector;
+	return /^[^@{]+@\{\d+\}$/.test(name) ? name : 'stash@{' + index + '}';
+}
 
 /**
  * Generates the file changes from the diff output and status information.
@@ -2498,6 +3101,64 @@ interface GitCommitData {
 	moreCommitsAvailable: boolean;
 	error: ErrorInfo;
 	pathFilterActive: boolean;
+}
+
+/**
+ * The inputs of a query for a page of commits.
+ */
+export interface CommitsQuery {
+	repo: string;
+	branches: ReadonlyArray<string> | null;
+	authors: ReadonlyArray<string> | null;
+	maxCommits: number;
+	showTags: boolean;
+	showRemoteBranches: boolean;
+	includeCommitsMentionedByReflogs: boolean;
+	onlyFollowFirstParent: boolean;
+	commitOrdering: CommitOrdering;
+	remotes: ReadonlyArray<string>;
+	hideRemotes: ReadonlyArray<string>;
+	stashes: ReadonlyArray<GitStash>;
+	simplifyByDecoration: boolean;
+	pathFilter: string | null;
+	hideBranches?: ReadonlyArray<string>;
+	headBranch?: string | null;
+	branchRefs?: ReadonlyArray<string> | null;
+	// Cancels the Git subprocesses of a query that has been superseded.
+	signal?: AbortSignal;
+}
+
+/**
+ * The metadata of a loaded page of commits, from which the next page can be appended incrementally.
+ */
+export interface CommitPageCache {
+	// A signature of the query that produced the page (excluding the size of the window).
+	readonly signature: string;
+	// A fingerprint of the references that the query resolved when the page was loaded.
+	readonly refsFingerprint: string;
+	// The hash of the last commit of the page (the overlap that Git must still report for the append to be valid).
+	readonly boundaryHash: string;
+	// The date of the last commit of the page.
+	readonly boundaryDate: number;
+	// The number of commits in the page.
+	readonly count: number;
+	// The hashes of the commits in the page.
+	readonly hashes: ReadonlySet<string>;
+	// Can the next page be appended to this page.
+	readonly appendable: boolean;
+	// The reason why the next page can't be appended to this page, or NULL if it can.
+	readonly unsafeReason: string | null;
+}
+
+/**
+ * A page of commits, along with the metadata required to append the next page to it.
+ */
+export interface CommitsPage extends GitCommitData {
+	readonly page: CommitPageCache | null;
+	// TRUE => `commits` only contains the commits that follow the page that this page was appended to.
+	readonly isDelta: boolean;
+	// The reason why the entire window had to be loaded instead of only appending to the previous page.
+	readonly staleReason: string | null;
 }
 
 export interface GitCommitDetailsData {

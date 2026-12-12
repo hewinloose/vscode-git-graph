@@ -721,17 +721,8 @@ svg.openFolderIcon, svg.closedFolderIcon, svg.fileIcon{
 	margin-top:7px;
 	cursor:help;
 }
-#commitTable tr.commit:hover, #commitTable tr.commit.contextMenuActive, #commitTable tr.commit.findCurrentCommit:hover, #commitTable tr.commit.graphVertexActive, #commitTable tr.commit.dialogActive{
+#commitTable tr.commit:hover, #commitTable tr.commit.contextMenuActive, #commitTable tr.commit.graphVertexActive, #commitTable tr.commit.dialogActive{
 	background-color:rgba(128,128,128,0.15);
-}
-
-#commitTable tr.commit.findCurrentCommit {
-	background-image:linear-gradient(var(--git-graph-findMatchCommit), var(--git-graph-findMatchCommit));
-	outline:1px solid var(--vscode-editor-findMatchHighlightBorder, transparent);
-	outline-offset:-1px;
-}
-body.vscode-high-contrast #commitTable tr.commit.findCurrentCommit{
-	outline-style:dotted;
 }
 
 #commitTable tr.commit.commitSelected {
@@ -739,13 +730,6 @@ body.vscode-high-contrast #commitTable tr.commit.findCurrentCommit{
 }
 #commitTable tr.commit.commitSelected:hover, #commitTable tr.commit.commitSelected.contextMenuActive {
 	background-color:rgba(128,128,128,0.35);
-}
-
-#commitTable tr.commit.mute.findCurrentCommit td.text,
-#commitTable tr.commit.mute.findCurrentCommit span.description .text,
-#commitTable tr.commit.pathDimmed.findCurrentCommit td.text,
-#commitTable tr.commit.pathDimmed.findCurrentCommit span.description .text{
-	opacity:1;
 }
 
 #commitTable tr.commit.flash{

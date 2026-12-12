@@ -1,137 +1,125 @@
 .findWidget{
-	display:block;
 	position:fixed;
-	top:-42px;
-	right:28px;
-	height:34px;
-	padding:0 10px;
+	top:5px;
+	right:min(28px, 3vw);
+	width:min(490px, 94vw);
+	box-sizing:border-box;
+	padding:5px 8px;
+	border-radius:8px;
 	z-index:21;
 	background-color:var(--vscode-editorWidget-background);
 	box-shadow:0 2px 8px var(--vscode-widget-shadow);
-	line-height:34px;
 	font-size:13px;
 	color:var(--vscode-editorSuggestWidget-foreground);
 	fill:var(--vscode-editorSuggestWidget-foreground);
 	fill-opacity:0.7;
 	white-space:nowrap;
+	visibility:hidden;
+	transform:translateY(calc(-100% - 6px));
 }
 .findWidget.active{
-	top:0;
+	visibility:visible;
+	transform:translateY(0);
 }
 .findWidget.transition{
-	transition:top .2s linear;
+	transition:transform .2s linear;
 }
-.findWidget[data-error] #findInput, .findWidget[data-error]:after{
-	outline:1px solid var(--vscode-inputValidation-errorBorder) !important;
+.findWidget.transition:not(.active){
+	transition:transform .2s linear, visibility 0s .2s;
 }
-.findWidget[data-error]:after{
-	content:attr(data-error);
-	position:relative;
-	display:block;
-	top:-5px;
-	left:0;
-	width:201px;
-	padding:5px;
-	font-size:12px;
-	line-height:16px;
-	background-color:var(--vscode-inputValidation-errorBackground);
-	outline-offset:-1px !important;
-	white-space:normal;
+.findBar{
+	display:flex;
+	align-items:center;
+	gap:6px;
 }
-
-#findInput{
-	display:inline-block;
-	vertical-align:top;
-	margin-top:4px;
-	padding:5px 47px 5px 5px;
-	border:0;
-	height:16px;
-	width:159px;
+.findWidget input{
+	box-sizing:border-box;
+	height:28px;
+	min-width:0;
+	flex:1;
+	padding:4px 10px;
+	border:1px solid var(--vscode-input-border, transparent);
+	border-radius:13px;
+	font:13px var(--vscode-font-family);
 	background-color:var(--vscode-input-background);
 	color:var(--vscode-input-foreground);
-	font-size:13px;
 	outline-offset:-1px !important;
 }
-#findInput:focus{
+.findWidget input:focus-visible, .findWidget button:focus-visible{
 	outline:1px solid var(--vscode-focusBorder);
 }
-#findInput::placeholder{
+.findWidget input::placeholder{
 	color:var(--vscode-input-placeholderForeground);
 }
-
-.findModifier{
-	display:block;
-	position:absolute;
-	top:7px;
-	height:20px;
-	width:20px;
-	line-height:20px;
-	font-size:11px;
-	cursor:pointer;
-	-webkit-user-select:none;
-	user-select:none;
-	text-align:center;
-	color:var(--vscode-input-foreground);
-	opacity:0.7;
-}
-.findModifier.active, #findOpenCdv.active{
-	outline:1px solid var(--vscode-inputOption-activeBorder);
-	outline-offset:-1px;
-	background-color:var(--vscode-inputOption-activeBackground);
-}
-.findModifier:hover, .findModifier.active{
-	opacity:1;
-}
-#findCaseSensitive{
-	left:176px;
-}
-#findRegex{
-	left:198px;
-	font-size:12px;
-}
-
-#findPosition, #findPrev, #findNext, #findOpenCdv, #findClose{
-	display:inline-block;
-	-webkit-user-select:none;
-	user-select:none;
-}
-#findPosition{
-	min-width:75px;
-	margin-left:10px;
-}
-#findPrev, #findNext, #findOpenCdv, #findClose{
-	position:relative;
-	width:20px;
-	height:20px;
-	vertical-align:top;
-	margin:7px 0 0 6px;
+.findBar button{
+	display:grid;
+	place-items:center;
+	flex:none;
+	width:26px;
+	height:26px;
+	padding:0;
+	border:0;
+	border-radius:50%;
+	background:transparent;
+	color:inherit;
+	fill:currentColor;
 	cursor:pointer;
 }
-#findPrev svg, #findNext svg, #findOpenCdv svg{
-	position:absolute;
-	left:3px;
-	top:3px;
+.findBar button:hover:enabled{
+	background:var(--vscode-toolbar-hoverBackground, rgba(128,128,128,.2));
 }
-#findClose svg{
-	position:absolute;
-	left:2px;
-	top:2px;
-	width:16px !important;
-	height:16px !important;
-}
-#findPrev:hover, #findNext:hover, #findOpenCdv:hover, #findOpenCdv.active, #findClose:hover{
-	fill-opacity:1;
-}
-#findPrev.disabled, #findNext.disabled{
-	fill-opacity:0.3;
+.findBar button:disabled{
+	opacity:.45;
 	cursor:default;
 }
-
-.findMatch{
-	background-color:var(--git-graph-findMatch, transparent);
-	outline:1px solid var(--vscode-editor-findMatchHighlightBorder, transparent);
+.findBar button svg{
+	width:15px;
+	height:15px;
+}
+.findBar button[aria-pressed="true"]{
+	background-color:var(--vscode-inputOption-activeBackground, var(--vscode-toolbar-hoverBackground));
+	color:var(--vscode-inputOption-activeForeground, inherit);
+	outline:1px solid var(--vscode-inputOption-activeBorder, var(--vscode-focusBorder));
 	outline-offset:-1px;
 }
-body.vscode-high-contrast .findMatch{
-	outline-style:dotted;
+.findBar input[aria-invalid="true"]{
+	border-color:var(--vscode-inputValidation-errorBorder);
+}
+.findBar input[aria-invalid="true"] ~ #findPosition{
+	color:var(--vscode-errorForeground);
+}
+@media (max-width:520px){
+	.findBar{
+		flex-wrap:wrap;
+		gap:4px;
+	}
+	.findBar input{
+		flex-basis:calc(100% - 65px);
+	}
+	#findPosition{
+		margin-right:auto;
+	}
+}
+#findPosition{
+	font-variant-numeric:tabular-nums;
+	color:var(--vscode-descriptionForeground);
+}
+#commitTable tr.commit.findCurrentCommit{
+	background-color:var(--vscode-editor-findMatchHighlightBackground, rgba(210,155,40,.25));
+	outline:1px solid var(--vscode-editor-findMatchHighlightBorder, var(--vscode-focusBorder));
+	outline-offset:-1px;
+}
+#commitTable tr.commit .findMatch{
+	background-color:var(--vscode-editor-findMatchHighlightBackground, rgba(210,155,40,.4));
+	outline:1px solid var(--vscode-editor-findMatchHighlightBorder, transparent);
+	border-radius:2px;
+}
+#commitTable tr.commit.findCurrentCommit .findMatch{
+	background-color:var(--vscode-editor-findMatchBackground, #d29329);
+	color:var(--vscode-editor-findMatchForeground, inherit);
+	outline-color:var(--vscode-editor-findMatchBorder, transparent);
+}
+#commitTable tr.commit.findCurrentCommit td.text,
+#commitTable tr.commit.findCurrentCommit .description .text{
+	opacity:1;
 }

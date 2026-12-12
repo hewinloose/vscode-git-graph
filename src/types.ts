@@ -948,7 +948,58 @@ export interface ResponseFetchIntoLocalBranch extends ResponseWithErrorInfo {
 	readonly command: 'fetchIntoLocalBranch';
 }
 
+/**
+ * A commit (or stash) of the Git Graph View that matches a "Find" query.
+ */
+export interface FindCommitMatch {
+	readonly hash: string;
+	// UTF-16 offsets for visible fields, computed off the UI thread for regular expressions.
+	readonly ranges?: Partial<Record<'hash' | 'message' | 'selector', [number, number][]>>;
+	// The one-based rank of the commit in the Git log records of the graph, which is the number of commits that
+	// must be loaded for the commit to be displayed. A stash reports the rank of the commit that it is based on.
+	readonly count: number;
+}
+
+/**
+ * Find the commits (and the stashes) of the graph that match a keyword.
+ *
+ * The complete history is searched, as limited by the Branches, Paths and Authors of `graph` (never only the page
+ * of commits that is currently displayed). Only the messages (subject and body), the hashes, and the selectors and
+ * messages of the stashes are searched, and the matches are reported in the order that the graph displays them.
+ *
+ * - When `regex` is `TRUE`, `query` is used as a regular expression (with the `u` flag, as well as the `i` flag
+ *   when `caseSensitive` is `FALSE`). When `regex` is `FALSE`, `query` is matched literally (in the same case).
+ * - An invalid regular expression is reported in `error` of the response, without any matches.
+ * - A literal `query` also matches the hash of a commit when it is a hexadecimal prefix of at least 4 characters.
+ */
+export interface RequestFindCommits extends RepoRequest {
+	readonly command: 'findCommits';
+	readonly requestId: number;
+	readonly graph: RequestLoadCommits;
+	readonly query: string;
+	readonly caseSensitive: boolean;
+	readonly regex: boolean;
+}
+export interface ResponseFindCommits extends ResponseWithErrorInfo {
+	readonly command: 'findCommits';
+	readonly repo: string;
+	readonly requestId: number;
+	readonly matches: FindCommitMatch[];
+}
+
+/**
+ * Cancel the "Find" query with the provided request ID (if it is still in progress), for example when the keyword
+ * is edited or the Find Widget is closed. There is no response.
+ */
+export interface RequestCancelFindCommits extends RepoRequest {
+	readonly command: 'cancelFindCommits';
+	readonly requestId: number;
+}
+
 export interface RequestLoadCommits extends RepoRequest {
+	// Set when the Webview is extending the page that was last successfully displayed: the refresh ID of that
+	// response. Only the commits that follow that page are required, so the extension may query them incrementally.
+	readonly appendFrom?: number;
 	readonly command: 'loadCommits';
 	readonly refreshId: number;
 	readonly branches: ReadonlyArray<string> | null; // null => Show All
@@ -977,6 +1028,9 @@ export interface ResponseLoadCommits extends ResponseWithErrorInfo {
 	readonly moreCommitsAvailable: boolean;
 	readonly onlyFollowFirstParent: boolean;
 	readonly pathFilterActive: boolean;
+	// Set when `commits` is only the delta that follows the page identified by this refresh ID (the value of
+	// `RequestLoadCommits.appendFrom`). When omitted, `commits` replaces the whole list that is displayed.
+	readonly appendFrom?: number;
 }
 
 export interface RequestLoadConfig extends RepoRequest {
@@ -987,6 +1041,21 @@ export interface ResponseLoadConfig extends ResponseWithErrorInfo {
 	readonly command: 'loadConfig';
 	readonly repo: string;
 	readonly config: GitRepoConfig | null;
+}
+
+/**
+ * Get the repo-relative paths of the files currently tracked in a repository, for the paths autocomplete of the
+ * Webview. It is requested once per opening of the Paths dropdown, and never for every keystroke.
+ */
+export interface RequestLoadPaths extends RepoRequest {
+	readonly command: 'loadPaths';
+	readonly requestId: number;
+}
+export interface ResponseLoadPaths extends ResponseWithErrorInfo {
+	readonly command: 'loadPaths';
+	readonly repo: string;
+	readonly requestId: number;
+	readonly paths: string[]; // The repo-relative paths of the tracked files (directories are derived by the Webview)
 }
 
 export interface RequestLoadRepoInfo extends RepoRequest {
@@ -1218,6 +1287,41 @@ export interface ResponseRenameBranch extends ResponseWithErrorInfo {
 export interface RequestRescanForRepos extends BaseMessage {
 	readonly command: 'rescanForRepos';
 }
+/**
+ * Search the history of a repository.
+ * - `followFrom` = `null`: search the whole repository for commits and stashes that match `query` (literal,
+ *   case-insensitive). A commit matches when its message (subject or body) contains `query`, or when its hash
+ *   starts with `query` (a hexadecimal keyword of at least 4 characters). A stash matches when its selector
+ *   (e.g. `stash@{0}`), message, or hash matches. `path` is ignored. `offset` is the number of matches to skip,
+ *   and `HistoryEntry.path` is always `null`.
+ * - `followFrom` = a commit hash or `HEAD`: follow the file at `path` backwards from that revision using rename
+ *   tracking (`git log --follow`). `offset` is the number of revisions of the file to skip, and `HistoryEntry.path`
+ *   is the path of the file at each returned revision (`null` for the revision that deleted it).
+ */
+export interface HistoryEntry {
+	readonly hash: string;
+	readonly message: string;
+	readonly author: string;
+	readonly date: number; // Committer date, in seconds since the UNIX epoch
+	readonly path: string | null; // The path of the file at the revision, or NULL if it does not exist at that revision
+	readonly stashSelector?: string; // The selector of the stash that the entry is (e.g. "stash@{0}"), or undefined
+}
+
+export interface RequestSearchHistory extends RepoRequest {
+	readonly command: 'searchHistory';
+	readonly requestId: number;
+	readonly query: string;
+	readonly path: string;
+	readonly offset: number;
+	readonly followFrom: string | null;
+}
+export interface ResponseSearchHistory extends ResponseWithErrorInfo {
+	readonly command: 'searchHistory';
+	readonly repo: string;
+	readonly requestId: number;
+	readonly entries: HistoryEntry[];
+	readonly more: boolean;
+}
 
 export interface RequestResetFileToRevision extends RepoRequest {
 	readonly command: 'resetFileToRevision';
@@ -1370,6 +1474,7 @@ export type RequestMessage =
 	| RequestAddTag
 	| RequestApplyStash
 	| RequestBranchFromStash
+	| RequestCancelFindCommits
 	| RequestCheckoutBranch
 	| RequestCheckoutCommit
 	| RequestCherrypickCommit
@@ -1397,8 +1502,10 @@ export type RequestMessage =
 	| RequestFetch
 	| RequestFetchAvatar
 	| RequestFetchIntoLocalBranch
+	| RequestFindCommits
 	| RequestLoadCommits
 	| RequestLoadConfig
+	| RequestLoadPaths
 	| RequestLoadRepoInfo
 	| RequestLoadRepos
 	| RequestMerge
@@ -1421,6 +1528,7 @@ export type RequestMessage =
 	| RequestResetFileToRevision
 	| RequestResetToCommit
 	| RequestRevertCommit
+	| RequestSearchHistory
 	| RequestUndoLastCommit
 	| RequestSetGlobalViewState
 	| RequestSetRepoState
@@ -1466,8 +1574,10 @@ export type ResponseMessage =
 	| ResponseFetch
 	| ResponseFetchAvatar
 	| ResponseFetchIntoLocalBranch
+	| ResponseFindCommits
 	| ResponseLoadCommits
 	| ResponseLoadConfig
+	| ResponseLoadPaths
 	| ResponseLoadRepoInfo
 	| ResponseLoadRepos
 	| ResponseMerge
@@ -1490,6 +1600,7 @@ export type ResponseMessage =
 	| ResponseResetFileToRevision
 	| ResponseResetToCommit
 	| ResponseRevertCommit
+	| ResponseSearchHistory
 	| ResponseUndoLastCommit
 	| ResponseSetGlobalViewState
 	| ResponseSetWorkspaceViewState
