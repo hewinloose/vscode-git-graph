@@ -18,8 +18,8 @@ export class AvatarManager extends Disposable {
 	private readonly avatarStorageFolder: string;
 	private readonly avatarEventEmitter: EventEmitter<AvatarEvent>;
 
-	private avatars: AvatarCache;
-	private queue: AvatarRequestQueue;
+	private avatarCache?: AvatarCache;
+	private requestQueue?: AvatarRequestQueue;
 	private remoteSourceCache: { [repo: string]: RemoteSource } = {};
 	private interval: NodeJS.Timeout | null = null;
 
@@ -39,8 +39,19 @@ export class AvatarManager extends Disposable {
 		this.logger = logger;
 		this.avatarStorageFolder = this.extensionState.getAvatarStoragePath();
 		this.avatarEventEmitter = new EventEmitter<AvatarEvent>();
-		this.avatars = this.extensionState.getAvatarCache();
-		this.queue = new AvatarRequestQueue(() => {
+
+		this.registerDisposables(
+			toDisposable(() => this.stopInterval()),
+			this.avatarEventEmitter
+		);
+	}
+
+	private get avatars(): AvatarCache {
+		return this.avatarCache ??= this.extensionState.getAvatarCache();
+	}
+
+	private get queue(): AvatarRequestQueue {
+		return this.requestQueue ??= new AvatarRequestQueue(() => {
 			if (this.interval !== null) return;
 			this.interval = setInterval(() => {
 				// Fetch avatars every 10 seconds
@@ -48,16 +59,6 @@ export class AvatarManager extends Disposable {
 			}, 10000);
 			this.fetchAvatarsInterval();
 		});
-
-		this.registerDisposables(
-			// Stop fetching avatars when disposed
-			toDisposable(() => {
-				this.stopInterval();
-			}),
-
-			// Dispose the avatar event emitter
-			this.avatarEventEmitter
-		);
 	}
 
 	/**
@@ -137,7 +138,7 @@ export class AvatarManager extends Disposable {
 	 * @returns A Thenable resolving to the ErrorInfo that resulted from executing this method.
 	 */
 	public clearCache() {
-		this.avatars = {};
+		this.avatarCache = {};
 		return this.extensionState.clearAvatarCache();
 	}
 

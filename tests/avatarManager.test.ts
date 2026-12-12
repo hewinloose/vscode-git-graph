@@ -90,6 +90,21 @@ describe('AvatarManager', () => {
 		expect(avatarManager['disposables']).toHaveLength(0);
 	});
 
+	it('Should load the avatar cache only once on first use', async () => {
+		expect(extensionState.getAvatarCache).not.toHaveBeenCalled();
+		await avatarManager.getAvatarImage('unknown@example.com');
+		await avatarManager.getAvatarImage('other@example.com');
+		expect(extensionState.getAvatarCache).toHaveBeenCalledTimes(1);
+		expect(avatarManager['requestQueue']).toBeUndefined();
+	});
+
+	it('Should not load old avatars after clearing the cache before first use', async () => {
+		jest.spyOn(extensionState, 'clearAvatarCache').mockResolvedValueOnce(null);
+		await avatarManager.clearCache();
+		expect(await avatarManager.getAvatarImage('user1@mhutchie.com')).toBeNull();
+		expect(extensionState.getAvatarCache).not.toHaveBeenCalled();
+	});
+
 	describe('fetchAvatarImage', () => {
 		it('Should trigger the avatar to be emitted when a known avatar is fetched', async () => {
 			// Setup
