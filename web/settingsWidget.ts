@@ -46,6 +46,12 @@ class SettingsWidget {
 		const settingsClose = document.getElementById('settingsClose')!;
 		settingsClose.innerHTML = SVG_ICONS.close;
 		settingsClose.addEventListener('click', () => this.close());
+
+		document.addEventListener('click', (e) => {
+			if (this.isVisible() && !dialog.isOpen() && e.target instanceof Node && !this.widgetElem.contains(e.target)) {
+				this.close();
+			}
+		}, true);
 	}
 
 	/**

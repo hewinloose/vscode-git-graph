@@ -1,11 +1,12 @@
 {
 	"compilerOptions": {
 		"lib": [
-			"es6",
+			"es2016",
 			"dom"
 		],
-		"module": "none",
-		"moduleResolution": "node",
+		"types": ["node"],
+		"module": "esnext",
+		"moduleResolution": "bundler",
 		"noFallthroughCasesInSwitch": true,
 		"noImplicitAny": true,
 		"noUnusedLocals": true,

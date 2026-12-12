@@ -37,7 +37,21 @@
 		"workspace"
 	],
 	"activationEvents": [
-		"*"
+		"onStartupFinished",
+		"onView:git-graph.panel",
+		"onCommand:git-graph.view",
+		"onCommand:git-graph.addGitRepository",
+		"onCommand:git-graph.clearAvatarCache",
+		"onCommand:git-graph.endAllWorkspaceCodeReviews",
+		"onCommand:git-graph.endSpecificWorkspaceCodeReview",
+		"onCommand:git-graph.fetch",
+		"onCommand:git-graph.removeGitRepository",
+		"onCommand:git-graph.resumeWorkspaceCodeReview",
+		"onCommand:git-graph.version",
+		"onCommand:git-graph.openFile",
+		"onCommand:git-graph.openWithPathFilter",
+		"onCommand:git-graph.viewInEditor",
+		"onCommand:git-graph.viewInPanel"
 	],
 	"main": "./out/extension.js",
 	"contributes": {
