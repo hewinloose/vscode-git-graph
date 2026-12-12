@@ -4,7 +4,7 @@
 
 * Rename the extension to Git Graph Plus (`hewinloose.git-graph-plus`).
 * Add branch visibility controls.
-* Show the actual first-parent and selected commit IDs in modified-file diff titles, and support Gitective line annotations in those diffs.
+* Show the actual first-parent and selected commit IDs in modified-file diff titles.
 
 ## 1.31.8 - 2026-09-09
 

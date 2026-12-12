@@ -1,5 +1,5 @@
 {
-	"extension.description": "A fork of Git Graph with branch visibility controls and Gitective-compatible commit diffs.",
+	"extension.description": "A fork of Git Graph with branch visibility controls.",
 	"command.view": "View Git Graph (git log)",
 	"command.addGitRepository": "Add Git Repository...",
 	"command.clearAvatarCache": "Clear Avatar Cache",

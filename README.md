@@ -64,7 +64,7 @@ Find follows the active branch, author, path, hidden-branch and first-parent fil
 
 ## Work with commits
 
-- **Inspect and compare**: click a commit for its details, then `Ctrl`/`Cmd`-click another to compare. Compare uncommitted changes with a commit, open a diff or the working file, copy a path, or follow a link in the message. Modified-file diff titles show the first-parent and selected commit IDs for Gitective line annotations.
+- **Inspect and compare**: click a commit for its details, then `Ctrl`/`Cmd`-click another to compare. Compare uncommitted changes with a commit, open a diff or the working file, copy a path, or follow a link in the message. Modified-file diff titles show the first-parent and selected commit IDs.
 - **Select multiple commits**: use `Ctrl`/`Cmd`-click or `Shift`-click, then right-click to squash or drop selected commits. You can also edit a commit message or reset the last commit.
 - **Interactive rebase**: right-click a commit and choose **Rebase...**, or right-click a branch and choose **Rebase current Branch on Branch...**. Select **Interactive Rebase (Todo Editor)** to reorder commits by dragging and assign `pick`, `reword`, `edit`, `squash`, `fixup` or `drop` to each one. **Interactive Rebase (New Terminal)** runs Git in a terminal. Rewriting published commits changes their hashes and can disrupt collaborators.
 - **Branches and tags**: create, check out, rename, merge, rebase, reset, delete, fetch, pull or push branches. Create, inspect, delete or push tags. The merge dialog can allow unrelated histories.

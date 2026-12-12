@@ -1,5 +1,5 @@
 {
-	"extension.description": "基于 Git Graph 的分支版本，支持控制分支可见性，并提供与 Gitective 兼容的提交差异视图。",
+	"extension.description": "基于 Git Graph 的分支版本，支持控制分支可见性。",
 	"command.view": "查看 Git Graph (git log)",
 	"command.addGitRepository": "添加 Git 仓库...",
 	"command.clearAvatarCache": "清除头像缓存",
